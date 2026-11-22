@@ -87,7 +87,7 @@ if (current.status === 'paid') {
 }
 ```
 
-The hosted page lets the buyer pick the currency — bolívares, stablecoins or Colombian pesos — and offers every method your account accepts. Limit it with `methods` (`c2p`, `vpos`, `usdt`, `usdc`, `cop`).
+The hosted page lets the buyer pick the currency — bolívares, stablecoins or Colombian pesos — and offers every method your account accepts. Limit it with `methods` (`c2p`, `pago_movil`, `vpos`, `usdt`, `usdc`, `cop`).
 
 ## USDT
 
@@ -298,7 +298,7 @@ export async function POST(request: Request): Promise<Response> {
 
 With Express, mount `express.raw({ type: 'application/json' })` on the webhook route and pass `req.body` (a Buffer) and `req.headers['vexpay-signature']`.
 
-Deliveries older than 5 minutes are rejected as possible replays; pass `{ toleranceSeconds }` to change that. Each delivery also carries a `VexPay-Event-Id` header you can use to deduplicate. In your own tests, sign fixtures with `vexpay.webhooks.generateTestHeader({ payload, secret })`.
+Deliveries older than 5 minutes are rejected as possible replays; pass `{ toleranceSeconds }` to change that. The `VexPay-Event-Id` header identifies one delivery (one per endpoint, each time an event is sent), so the same event can reach you more than once under different ids. Make your handler idempotent on the payment id and status (or the object id and event) rather than on that header. Deliveries are not retried automatically: answer 2xx quickly and reconcile missed events with the API. In your own tests, sign fixtures with `vexpay.webhooks.generateTestHeader({ payload, secret })`.
 
 ## Reconcile your balance
 
@@ -493,10 +493,10 @@ console.log(describe, {} as NewPayout, {} as Session);
 | `balance` | `retrieve` |
 | `balance.transactions` | `list` |
 | `balance.topups` | `create`, `list`, `retrieve`, `instant`, `simulate` |
-| `payments` | `retrieve`, `retrieveByRef`, `reverse` |
+| `payments` | `retrieve`, `retrieveByRef`, `reverse`, `methods` |
 | `payments.c2p` | `request`, `execute` |
 | `payments.vpos` | `create` |
-| `payments.pagoMovil` | `verify` |
+| `payments.pagoMovil` | `receivingAccount`, `verify` |
 | `payments.debit` · `credit` · `operations` · `dispersals` · `change` | débito/crédito inmediato and disbursements (advanced payments) |
 | `checkout.sessions` | `create`, `retrieve` |
 | `crypto` | `simulateDeposit` (Test mode only) |
@@ -513,6 +513,7 @@ console.log(describe, {} as NewPayout, {} as Session);
 | `cop.balance` | `retrieve` |
 | `merchants` | `create`, `list`, `retrieve`, `retrieveByRef`, `update`, `delete`, `retrieveBalance`, `transfer`, `listTransactions`, `retrieveStatement`, `retrieveStatementCsv`, `listAuditEvents`, `startVerification`, `confirmVerification` |
 | `merchants.payoutMethods` | `list`, `create`, `setDefault`, `delete`, `startVerification`, `confirmVerification` |
+| `merchants.marketplaceSettings` | `retrieve`, `update` |
 | `payouts` | `create`, `createInstant`, `createBatch`, `list`, `retrieve`, `retrieveByRef` |
 | `products` | `create`, `list`, `retrieve`, `update`, `delete`, `createLink`, `listLinks` |
 | `paymentLinks` | `retrieve`, `update`, `delete` |
@@ -525,6 +526,7 @@ console.log(describe, {} as NewPayout, {} as Session);
 | `invoices` | `list`, `retrieve`, `void`, `markUncollectible`, `pay` |
 | `setupSessions` | `create`, `retrieve` |
 | `paymentMethods` | `retrieve`, `detach` |
+| `testClocks` | `create`, `list`, `retrieve`, `delete`, `advance` (Test mode) |
 | `webhooks` | `constructEvent`, `generateTestHeader` (offline) |
 
 Full API reference: [docs](https://docs.vexpay.app) · OpenAPI: `/openapi.json`.

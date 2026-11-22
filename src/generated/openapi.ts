@@ -3713,7 +3713,7 @@ export interface components {
              */
             debtorCellPhone: string;
             /**
-             * @description Venezuelan bank institution code (e.g. 102, 105, 134). Must match a bank from GET /v1/banks.
+             * @description Venezuelan bank institution code (e.g. 102, 105, 134). Must match a bank from GET /v1/banks; its `code` string ("0102") is accepted too.
              * @example 102
              */
             debtorBankCode: number;
@@ -3941,7 +3941,7 @@ export interface components {
             /** @example 584121873562 */
             debtorCellPhone: string;
             /**
-             * @description Venezuelan bank institution code (e.g. 102, 105, 134). Must match a bank from GET /v1/banks.
+             * @description Venezuelan bank institution code (e.g. 102, 105, 134). Must match a bank from GET /v1/banks; its `code` string ("0102") is accepted too.
              * @example 102
              */
             debtorBankCode: number;
@@ -4431,6 +4431,11 @@ export interface components {
             phone?: string;
             /** @description Pay this merchant's available balance automatically every 15 minutes. Omit it to use your account's `merchantAutoPayoutDefault` (GET /v1/marketplace/settings). Used only when the merchant is created; change it later with PATCH /v1/merchants/{id}. */
             autoPayoutEnabled?: boolean;
+            /**
+             * @description Negotiated marketplace commission (percent of vesAmount) retained from payments tagged with this merchant when the request sends no applicationFeeVes / applicationFeePercent. Omit it (or send null) to use the tenant's default commission. Used only when the merchant is created; change it later with PATCH /v1/merchants/{id}.
+             * @example 12.5
+             */
+            applicationFeePercent?: number | null;
         };
         CreatePayoutMethodDto: {
             /**
@@ -4825,7 +4830,7 @@ export interface components {
             name: string;
             description?: string;
             /** @example https://cdn.example/shirt.png */
-            imageUrl?: string;
+            imageUrl?: string | null;
             /**
              * @description Positive USD price, up to 2 decimals.
              * @example 20.00
@@ -4855,7 +4860,7 @@ export interface components {
             allowQuantity?: boolean;
             maxQuantity?: number;
             /** @description Where to send the buyer after a successful payment. */
-            redirectUrl?: string;
+            redirectUrl?: string | null;
         };
         UpdatePaymentLinkDto: {
             /** @enum {string} */

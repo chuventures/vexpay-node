@@ -1,5 +1,11 @@
 # @vexpay/node
 
+## 0.20.0
+
+### Minor Changes
+
+- Merchants: `merchants.create` accepts `applicationFeePercent`. Products and payment links: `imageUrl` / `redirectUrl` accept `null` to clear them. C2P `debtorBankCode` also accepts the GET /v1/banks code string ("0102").
+
 ## 0.19.0
 
 ### Minor Changes
