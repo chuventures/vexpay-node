@@ -4773,6 +4773,20 @@ export interface components {
              */
             applicationFeePercent?: number;
         };
+        CheckoutSessionPaymentInProgressDto: {
+            /**
+             * @description Bolívars received so far.
+             * @example 1500.00
+             */
+            paidVesAmount: string;
+            /**
+             * @description Bolívars still missing.
+             * @example 337.53
+             */
+            missingVesAmount: string;
+            /** @description When the payment ends if the rest does not arrive (ISO 8601). */
+            expiresAt: string;
+        };
         CheckoutSessionResponseDto: {
             /** @example cs_4f0c6f1e2b7d4c1a9e3f5a6b7c8d9e0f */
             id: string;
@@ -4826,6 +4840,8 @@ export interface components {
             applicationFeePercent?: string | null;
             /** @description false for test-mode tenants. */
             livemode: boolean;
+            /** @description Set while the buyer has paid part of the total by Pago Móvil and the rest is missing. The session stays `open` past `expiresAt` until that payment completes or ends (at least 24 hours after the first transfer): keep the order open meanwhile. */
+            paymentInProgress?: components["schemas"]["CheckoutSessionPaymentInProgressDto"];
         };
         PaymentLinkResponseDto: {
             /** Format: uuid */
