@@ -101,6 +101,27 @@ describe('request core', () => {
     expect(req.body).toEqual({ usdAmount: 10 });
   });
 
+  it('sends the VexPay-Client header without app info', async () => {
+    const { http, server } = await setup([{ status: 200, body: {} }]);
+    await http.request('GET', '/v1/banks');
+    const header = JSON.parse(String(server.requests[0]!.headers['vexpay-client']));
+    expect(header).toEqual({ sdk: 'vexpay-node', sdkVersion: VERSION, runtime: 'node', runtimeVersion: process.versions.node });
+  });
+
+  it('adds appInfo to the VexPay-Client header and the User-Agent', async () => {
+    server = await mockServer([{ status: 200, body: { data: [] } }]);
+    const vexpay = new VexPay('sk_test_123', { baseUrl: server.url, appInfo: { name: 'acme-store', version: '2.1.0' } });
+    await vexpay.http.request('GET', '/v1/banks');
+    const req = server.requests[0]!;
+    expect(JSON.parse(String(req.headers['vexpay-client'])).app).toEqual({ name: 'acme-store', version: '2.1.0' });
+    expect(req.headers['user-agent']).toMatch(/ acme-store\/2\.1\.0$/);
+  });
+
+  it('refuses invalid appInfo at construction', () => {
+    expect(() => new VexPay('sk_test_123', { appInfo: { name: 'My Store!' } })).toThrow(/appInfo\.name/);
+    expect(() => new VexPay('sk_test_123', { appInfo: { name: 'ok', version: 'not valid' } })).toThrow(/appInfo\.version/);
+  });
+
   it('serializes query params and skips undefined ones', async () => {
     const { http, server } = await setup([{ status: 200, body: {} }]);
     await http.request('GET', '/v1/merchants', { query: { limit: 25, cursor: undefined, isActive: true } });
@@ -131,10 +152,42 @@ describe('error mapping', () => {
     expect(server.requests).toHaveLength(1); // non-retryable
   });
 
-  it('surfaces 429 as VexPayRateLimitError once retries are exhausted', async () => {
-    const { http, server } = await setup([{ status: 429, body: { message: 'slow down' } }], { maxNetworkRetries: 1 });
-    await expect(http.request('GET', '/v1/banks')).rejects.toBeInstanceOf(VexPayRateLimitError);
+  it('surfaces a rate-limit 429 as VexPayRateLimitError once retries are exhausted', async () => {
+    const { http, server } = await setup(
+      [{ status: 429, body: { error: 'rate_limited', message: 'slow down', retryAfterSeconds: 1 } }],
+      { maxNetworkRetries: 1 },
+    );
+    const error = await http.request('GET', '/v1/banks').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(VexPayRateLimitError);
+    expect(error).toMatchObject({ isRateLimit: true, code: 'rate_limited' });
     expect(server.requests).toHaveLength(2);
+  });
+
+  it('does not retry a risk 429 (CARD_VELOCITY_BLOCKED), even with Retry-After', async () => {
+    const { http, server, sleeps } = await setup([
+      { status: 429, headers: { 'retry-after': '5' }, body: { statusCode: 429, code: 'CARD_VELOCITY_BLOCKED', message: 'Declined.' } },
+    ]);
+    const error = await http.request('POST', '/v1/payments/vpos', { body: {} }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(VexPayRateLimitError);
+    expect(error).toMatchObject({ isRateLimit: false, status: 429 });
+    expect(server.requests).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('retries a 429 that only carries a RateLimit header, and exposes the headers', async () => {
+    const { http, server, sleeps } = await setup(
+      [{ status: 429, headers: { ratelimit: '"read";r=0;t=1', 'ratelimit-policy': '"read";q=100;w=2', 'retry-after': '1' } }],
+      { maxNetworkRetries: 1 },
+    );
+    const error = await http.request('GET', '/v1/banks').catch((e: unknown) => e);
+    expect(server.requests).toHaveLength(2);
+    expect(sleeps).toEqual([1000]);
+    expect(error).toMatchObject({
+      isRateLimit: true,
+      retryAfterSeconds: 1,
+      rateLimit: '"read";r=0;t=1',
+      rateLimitPolicy: '"read";q=100;w=2',
+    });
   });
 
   it('surfaces 5xx as VexPayAPIError once retries are exhausted', async () => {
@@ -212,9 +265,9 @@ describe('idempotency and retries', () => {
     expect(server.requests).toHaveLength(1);
   });
 
-  it('honours Retry-After on 429', async () => {
+  it('honours Retry-After on a rate-limit 429', async () => {
     const { http, sleeps } = await setup([
-      { status: 429, headers: { 'retry-after': '3' } },
+      { status: 429, headers: { 'retry-after': '3' }, body: { error: 'rate_limited', message: 'slow down', retryAfterSeconds: 3 } },
       { status: 200, body: {} },
     ]);
     await http.request('GET', '/v1/banks');

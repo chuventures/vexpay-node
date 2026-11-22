@@ -9,6 +9,7 @@ import {
   VexPay,
   VexPayAPIError,
   VexPayAuthenticationError,
+  VexPayConfigurationError,
   VexPayConflictError,
   VexPayInvalidRequestError,
   VexPayNotFoundError,
@@ -209,5 +210,31 @@ describe('conformance: retries.json', () => {
     if (c.expect.retryAfterSeconds !== undefined) {
       expect(sleeps).toEqual([c.expect.retryAfterSeconds * 1000]);
     }
+  });
+});
+
+describe('conformance: client-identification.json', () => {
+  type Fixture = {
+    sdkNames: Record<string, string>;
+    runtimeNames: Record<string, string>;
+    maxBytes: number;
+    validAppInfo: Array<{ name: string; version?: string }>;
+    invalidAppInfo: Array<{ name: string; version?: string }>;
+  };
+  const fixture = load<Fixture>('client-identification.json');
+
+  it.each(fixture.validAppInfo)('sends valid appInfo %j', async (appInfo) => {
+    server = await mockServer([{ status: 200, body: [] }]);
+    await new VexPay('sk_test', { baseUrl: server.url, appInfo }).http.request('GET', '/v1/banks');
+    const raw = String(server.requests[0]!.headers['vexpay-client']);
+    const header = JSON.parse(raw);
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(fixture.maxBytes);
+    expect(header.sdk).toBe(fixture.sdkNames.node);
+    expect(header.runtime).toBe(fixture.runtimeNames.node);
+    expect(header.app).toEqual(appInfo);
+  });
+
+  it.each(fixture.invalidAppInfo)('refuses invalid appInfo %j', (appInfo) => {
+    expect(() => new VexPay('sk_test', { appInfo })).toThrow(VexPayConfigurationError);
   });
 });

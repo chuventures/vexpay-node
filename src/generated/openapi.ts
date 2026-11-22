@@ -1279,8 +1279,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update merchant flags (active / auto-payout / commission)
-         * @description Soft off-switch for payouts, optional autoPayoutEnabled for cron payouts from available balance, and the merchant's negotiated applicationFeePercent (null = tenant default commission).
+         * Update a merchant (active / auto-payout / commission / checkout name, logo and color)
+         * @description Soft off-switch for payouts, optional autoPayoutEnabled for cron payouts from available balance, the merchant's negotiated applicationFeePercent (null = tenant default commission), and how the merchant appears on the hosted checkout: displayName, logoUrl (downloaded once and stored by VEX Pay) and brandColor. `name` cannot be changed.
          */
         patch: operations["Merchants_update"];
         trace?: never;
@@ -1935,10 +1935,15 @@ export interface components {
              */
             message?: string | string[];
             /**
-             * @description Machine-readable error code (e.g. `external_ref_conflict`, `insufficient_balance`, `idempotency_key_reused`, `live_mode_not_activated`) or, for Nest default errors, a short label such as `Bad Request`. Domain errors may include extra route-specific fields.
+             * @description Machine-readable error code (e.g. `external_ref_conflict`, `insufficient_balance`, `idempotency_key_reused`, `live_mode_not_activated`, `rate_limited`) or, for Nest default errors, a short label such as `Bad Request`. Domain errors may include extra route-specific fields.
              * @example insufficient_balance
              */
             error?: string;
+            /**
+             * @description Only on a 429 `rate_limited`: whole seconds to wait before retrying (same value as the `Retry-After` header).
+             * @example 2
+             */
+            retryAfterSeconds?: number;
         };
         CreateWebhookDto: {
             /**
@@ -4284,7 +4289,15 @@ export interface components {
             ownerType?: "tenant" | "wallet";
             /** @enum {string|null} */
             merchantType?: "INDIVIDUAL" | "COMPANY" | null;
+            /** @description Name shown to buyers on the hosted checkout; null = `name`. */
             displayName?: string | null;
+            /** @description URL of VEX Pay's stored copy of the merchant logo (square PNG); null = no logo. */
+            logoUrl?: string | null;
+            /**
+             * @description Hosted-checkout brand color for this merchant's links (`#RRGGBB`); null = your account's.
+             * @example #0A7A5C
+             */
+            brandColor?: string | null;
             /** @description VEX Wallet user id (`ownerType = "wallet"`). */
             walletUserId?: string | null;
             rifNumber?: string | null;
@@ -4436,6 +4449,22 @@ export interface components {
              * @example 12.5
              */
             applicationFeePercent?: number | null;
+            /**
+             * @description Hosted-checkout brand color for this merchant's links, as `#RRGGBB` (stored uppercase). The checkout derives an accessible palette from it for light and dark mode. Omit or send null to use your account's brand color.
+             * @example #0A7A5C
+             */
+            brandColor?: string | null;
+            /**
+             * @description Name buyers see on the hosted checkout for this merchant, 1–60 characters on one line. Omit it (or send null) to show `name`. Change it later with PATCH /v1/merchants/{id}.
+             * @example Pizzería Don Luis
+             */
+            displayName?: string | null;
+            /**
+             * Format: uri
+             * @description Public https URL of the merchant's logo (PNG, JPEG or WebP, up to 2 MB). VEX Pay downloads it once, stores its own square PNG copy and returns that copy's URL as `logoUrl`; the hosted checkout shows it in the seller header. An unreachable URL or a file that is not an image answers 400 and nothing is created.
+             * @example https://cdn.example.com/comercios/42.png
+             */
+            logoUrl?: string | null;
         };
         CreatePayoutMethodDto: {
             /**
@@ -4628,6 +4657,22 @@ export interface components {
              * @example 12.5
              */
             applicationFeePercent?: number | null;
+            /**
+             * @description Hosted-checkout brand color for this merchant's links, as `#RRGGBB` (stored uppercase). The checkout derives an accessible palette from it for light and dark mode. Omit or send null to use your account's brand color. null clears it.
+             * @example #0A7A5C
+             */
+            brandColor?: string | null;
+            /**
+             * @description Name buyers see on the hosted checkout, 1–60 characters on one line. null clears it so `name` shows again. `name` itself is the name given at creation and cannot be changed.
+             * @example Pizzería Don Luis
+             */
+            displayName?: string | null;
+            /**
+             * Format: uri
+             * @description Public https URL of the merchant's logo (PNG, JPEG or WebP, up to 2 MB). VEX Pay downloads it once and stores its own square PNG copy (returned as `logoUrl`). null removes the logo. An unreachable URL or a file that is not an image answers 400 and the current logo is kept.
+             * @example https://cdn.example.com/comercios/42.png
+             */
+            logoUrl?: string | null;
         };
         MarketplaceSettingsDto: {
             /**
@@ -5377,6 +5422,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -5433,6 +5493,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -5498,6 +5573,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -5581,6 +5671,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -5630,6 +5735,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -5715,6 +5835,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -5780,6 +5915,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -5885,6 +6035,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -5984,6 +6149,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -6074,6 +6254,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -6143,6 +6338,21 @@ export interface operations {
             /** @description No payout with that externalRef for this tenant. */
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6223,6 +6433,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -6282,6 +6507,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6356,6 +6596,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -6421,6 +6676,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6506,6 +6776,21 @@ export interface operations {
             /** @description credit_rejected or payout_account_missing (save an account first). */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6610,6 +6895,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -6685,6 +6985,21 @@ export interface operations {
             /** @description The banking network rejected the operation. */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6790,6 +7105,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Advanced payments are not available in this environment. */
             503: {
                 headers: {
@@ -6870,6 +7200,21 @@ export interface operations {
             /** @description The banking network rejected the operation. */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6974,6 +7319,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Advanced payments are not available in this environment. */
             503: {
                 headers: {
@@ -7063,6 +7423,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Advanced payments are not available in this environment. */
             503: {
                 headers: {
@@ -7146,6 +7521,21 @@ export interface operations {
             /** @description The banking network rejected the operation. */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7259,6 +7649,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Advanced payments are not available in this environment. */
             503: {
                 headers: {
@@ -7342,6 +7747,21 @@ export interface operations {
             /** @description The banking network rejected the operation. */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7437,6 +7857,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Advanced payments are not available in this environment. */
             503: {
                 headers: {
@@ -7512,6 +7947,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -7561,6 +8011,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7632,6 +8097,21 @@ export interface operations {
             /** @description `method_not_allowed` — that stablecoin is not enabled for this account. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7719,6 +8199,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -7782,6 +8277,21 @@ export interface operations {
             /** @description `method_not_allowed` — that stablecoin is not enabled for this account. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7887,6 +8397,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -7944,6 +8469,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -7993,6 +8533,21 @@ export interface operations {
             /** @description `method_not_allowed` — COP is not enabled for this account. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8064,6 +8619,30 @@ export interface operations {
             /** @description `method_not_allowed` — COP is not enabled for this account. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `payment_failed` — the payment network could not process the payment; nothing was charged. Retry later or offer another method. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8147,6 +8726,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8243,6 +8837,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -8314,6 +8923,21 @@ export interface operations {
             /** @description `invalid_state` — the payment is not pending. */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8397,6 +9021,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -8452,6 +9091,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -8501,6 +9155,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8569,6 +9238,21 @@ export interface operations {
             /** @description `conversions_not_enabled` — COP conversions are not allowed for this account. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8655,6 +9339,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description `rate_unavailable` — no current market rate; retry shortly. */
             503: {
                 headers: {
@@ -8718,6 +9417,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8822,6 +9536,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -8881,6 +9610,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8964,6 +9708,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -9022,6 +9781,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9090,6 +9864,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9170,6 +9959,21 @@ export interface operations {
             /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9275,6 +10079,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -9364,9 +10183,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description Carding defense tripped: 3 distinct cards already failed for this payer in the last 30 minutes. */
+            /** @description Carding defense tripped: 3 distinct cards already failed for this payer in the last 30 minutes. Not a rate limit: do not retry. A 429 with `error: rate_limited` is a rate limit instead: Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
             429: {
                 headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9437,6 +10262,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -9495,6 +10335,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9566,6 +10421,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9646,6 +10516,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -9714,6 +10599,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9791,6 +10691,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9876,6 +10791,21 @@ export interface operations {
             /** @description Returned when externalRef is set and no merchant matches. */
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9972,6 +10902,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -10041,6 +10986,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10128,6 +11088,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -10206,6 +11181,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -10274,6 +11264,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10362,6 +11367,21 @@ export interface operations {
             /** @description Verification locked or already in progress. */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10459,6 +11479,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -10527,6 +11562,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10608,6 +11658,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10697,6 +11762,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -10776,6 +11856,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -10844,6 +11939,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10934,6 +12044,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11006,6 +12131,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11086,6 +12226,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11157,6 +12312,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11244,6 +12414,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11293,6 +12478,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11367,6 +12567,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11426,9 +12641,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
-            /** @description More than 10 test notifications in 10 minutes. */
+            /** @description More than 10 test notifications in 10 minutes. Not a rate limit: do not retry. A 429 with `error: rate_limited` is a rate limit instead: Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
             429: {
                 headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11515,6 +12736,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11574,6 +12810,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11648,6 +12899,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11713,6 +12979,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11793,6 +13074,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -11862,6 +13158,21 @@ export interface operations {
             /** @description product_has_sales */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11946,6 +13257,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -12014,6 +13340,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12110,6 +13451,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -12169,6 +13525,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12235,6 +13606,21 @@ export interface operations {
             /** @description product_has_sales */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12310,6 +13696,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -12362,6 +13763,21 @@ export interface operations {
             /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12439,6 +13855,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -12490,6 +13921,21 @@ export interface operations {
             /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12565,6 +14011,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -12619,6 +14080,21 @@ export interface operations {
             /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12687,6 +14163,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12764,6 +14255,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -12832,6 +14338,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12913,6 +14434,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13002,6 +14538,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13065,6 +14616,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13159,6 +14725,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13227,6 +14808,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13314,6 +14910,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13378,6 +14989,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13463,6 +15089,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13531,6 +15172,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13618,6 +15274,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13686,6 +15357,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13762,6 +15448,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13830,6 +15531,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13913,6 +15629,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -13984,6 +15715,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14071,6 +15817,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -14144,6 +15905,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14224,6 +16000,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -14289,6 +16080,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -14348,6 +16154,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14422,6 +16243,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -14483,6 +16319,21 @@ export interface operations {
             /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14560,6 +16411,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
             /** @description Client error. */
             "4XX": {
                 headers: {
@@ -14628,6 +16494,21 @@ export interface operations {
             };
             404: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14711,6 +16592,21 @@ export interface operations {
             /** @description test_clock_advancing */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14801,6 +16697,21 @@ export interface operations {
             /** @description test_clock_advancing */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
                     [name: string]: unknown;
                 };
                 content: {

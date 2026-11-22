@@ -222,7 +222,7 @@ const { availableCop } = await vexpay.cop.balance.retrieve();
 | Channel | What to use | Result |
 |---|---|---|
 | Bre-B | No buyer data | QR and key from the sandbox. **Never send real money to them** — sandbox keys are reachable from real banks and the money is not credited. |
-| Nequi | Phone `3991111111`, any valid document and email | Completes on its own within about a minute; `3992222222` is declined |
+| Nequi | Any valid phone (e.g. `3001234567`), document and email | Completes on its own within about a minute. No number is declined in the sandbox: to test a failure, cancel the payment or let it expire |
 | Daviplata | Same buyer data (`CC`, `CE` or `TI` only) | With `submit_otp`, OTP `123456`, `000000` or `111111` completes it; any other code fails with `invalid_otp` |
 
 ## Subscriptions
@@ -382,14 +382,16 @@ try {
 | `VexPayInvalidRequestError` | 400, 403, 410, 422 — fix the request |
 | `VexPayNotFoundError` | 404 |
 | `VexPayConflictError` | 409 — e.g. `external_ref_conflict`, `external_ref_already_paid` (body `paymentId`), `idempotency_key_reused` |
-| `VexPayRateLimitError` | 429, after retries |
+| `VexPayRateLimitError` | 429: a rate limit after retries (`isRateLimit`), or a risk decline, not retried |
 | `VexPayAPIError` | 5xx, after retries |
 | `VexPayConnectionError` / `VexPayTimeoutError` | no HTTP answer, after retries |
 | `VexPaySignatureVerificationError` | a webhook did not verify |
 
 ## Retries and idempotency
 
-The SDK retries connection errors, timeouts, `429`, `5xx`, and `409 idempotency_request_in_progress` up to `maxNetworkRetries` times (default 2) with exponential backoff, honouring `Retry-After`. Every `POST` gets a random `Idempotency-Key` that stays the same across its retries, so VEX Pay executes it at most once. Supply your own key to make retries safe across process restarts too:
+The SDK retries connection errors, timeouts, rate-limit `429`s, `5xx`, and `409 idempotency_request_in_progress` up to `maxNetworkRetries` times (default 2) with exponential backoff, waiting `Retry-After` when the API sends it. A `429` is retried only when it comes from VEX Pay's rate limiter: the body has `error` = `rate_limited` or the response has a `RateLimit` header. Any other `429` is a risk decline (`CARD_VELOCITY_BLOCKED`, `PAYER_BLOCKED`) and is raised at once: retrying it does not help. Responses carry `RateLimit-Policy` (for example `"write";q=50;w=2`: 50 requests in a burst, refilled in 2 seconds) and `RateLimit` (`"write";r=49;t=1`: 49 left, full again in 1 second). See [Rate limits](https://docs.vexpay.app/rate-limits) for the limits per tier. On the error you get after the last retry, `VexPayRateLimitError` has `isRateLimit`, `retryAfterSeconds`, `rateLimit` and `rateLimitPolicy`.
+
+Every `POST` gets a random `Idempotency-Key` that stays the same across its retries, so VEX Pay executes it at most once. A rate-limited request did nothing, so retrying it with the same key is safe. Supply your own key to make retries safe across process restarts too:
 
 ```ts
 import VexPay from '@vexpay/node';
@@ -407,6 +409,41 @@ await vexpay.payments.c2p.execute(
   },
   { idempotencyKey: 'order-1042-charge' },
 );
+```
+
+## Merchant checkout color
+
+A marketplace merchant's payment links can carry the merchant's own brand color on the hosted checkout. Send `brandColor` (`#RRGGBB`) when you create or update the merchant; `null` falls back to your account's color (set in the portal). VEX Pay derives an accessible light and dark palette from it, so text always stays readable. Lowercase is accepted and stored uppercase. Anything other than `#` plus 6 hex digits, including an empty string, is refused with a 400 (`brandColor must be a 6-digit hex color, e.g. #0A7A5C`): to clear the color send `null`, and omit the field to leave it unchanged. Guide: [Checkout branding](https://docs.vexpay.app/checkout-branding).
+
+```ts
+import VexPay from '@vexpay/node';
+
+const vexpay = new VexPay(process.env.VEXPAY_API_KEY!);
+const merchantId = '00000000-0000-4000-8000-000000000000';
+
+await vexpay.merchants.update(merchantId, { brandColor: '#0A7A5C' });
+
+// Back to your account's color
+await vexpay.merchants.update(merchantId, { brandColor: null });
+```
+
+## Merchant name and logo on the checkout
+
+The hosted checkout shows the merchant a payment is tagged with. Send `displayName` (1–60 characters, one line) to change the name buyers see; `name` stays the name you registered. Send `logoUrl` (a public https PNG, JPEG or WebP, up to 2 MB): VEX Pay downloads it once, stores its own square copy and returns that copy as `logoUrl`. `null` clears either one; omit a field to leave it unchanged. A URL that can't be downloaded or isn't an image is refused with a 400 and nothing changes. Guide: [Checkout branding](https://docs.vexpay.app/checkout-branding).
+
+```ts
+import VexPay from '@vexpay/node';
+
+const vexpay = new VexPay(process.env.VEXPAY_API_KEY!);
+const merchantId = '00000000-0000-4000-8000-000000000000';
+
+await vexpay.merchants.update(merchantId, {
+  displayName: 'Pizzería Don Luis',
+  logoUrl: 'https://cdn.example.com/comercios/42.png',
+});
+
+// Back to the registered name, no logo
+await vexpay.merchants.update(merchantId, { displayName: null, logoUrl: null });
 ```
 
 ## Seller balances
@@ -464,6 +501,20 @@ const vexpay = new VexPay(process.env.VEXPAY_API_KEY!, {
   baseUrl: 'http://localhost:3010', // default: https://api.vexpay.app
   timeoutMs: 30_000,
   maxNetworkRetries: 2,
+});
+
+console.log(await vexpay.banks.list());
+```
+
+### Building a plugin or platform on the SDK
+
+Pass `appInfo` with your integration's name and version. The SDK sends it, with its own version and your Node.js version, in the `VexPay-Client` header and at the end of the `User-Agent`, so VEX Pay can see which integrations are in use. It is never used for authentication or pricing.
+
+```ts
+import VexPay from '@vexpay/node';
+
+const vexpay = new VexPay(process.env.VEXPAY_API_KEY!, {
+  appInfo: { name: 'acme-store', version: '2.1.0' }, // lowercase letters, digits, . _ -
 });
 
 console.log(await vexpay.banks.list());

@@ -1,5 +1,25 @@
 # @vexpay/node
 
+## 0.23.0
+
+### Minor Changes
+
+- Merchants: `merchants.create` and `merchants.update` accept `displayName` (the name buyers see on the hosted checkout, 1–60 characters on one line; `null` = show `name`) and `logoUrl` (a public https PNG, JPEG or WebP up to 2 MB; VEX Pay downloads it once and stores its own copy; `null` removes it). Merchant reads carry `logoUrl` (VEX Pay's copy).
+
+## 0.22.0
+
+### Minor Changes
+
+- A `429` is retried only when it comes from VEX Pay's rate limiter: the body has `error: "rate_limited"` or the response has a `RateLimit` header. The SDK waits `Retry-After` (capped at 60 s) before retrying. Other 429s are risk declines (`CARD_VELOCITY_BLOCKED`, `PAYER_BLOCKED`) and now throw at once instead of being retried.
+- `VexPayRateLimitError` adds `isRateLimit`, `retryAfterSeconds`, `rateLimit` (the `RateLimit` header) and `rateLimitPolicy` (the `RateLimit-Policy` header).
+
+## 0.21.0
+
+### Minor Changes
+
+- Every request sends a `VexPay-Client` header (SDK name and version, Node.js version) so VEX Pay can measure SDK usage. New `appInfo: { name, version }` option for plugins and platforms built on the SDK: added to the header and the `User-Agent`, validated when the client is created.
+- Merchants: `merchants.create` and `merchants.update` accept `brandColor`, the merchant's hosted-checkout brand color (`#RRGGBB`; `null` = the account's color). Merchant reads carry `brandColor`.
+
 ## 0.20.0
 
 ### Minor Changes

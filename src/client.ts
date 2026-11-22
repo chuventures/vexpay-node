@@ -1,3 +1,4 @@
+import { validateAppInfo, type AppInfo } from './client-info';
 import { HttpClient, type CoreConfig } from './core';
 import { VexPayConfigurationError } from './errors';
 import {
@@ -36,6 +37,12 @@ export interface VexPayOptions {
   maxNetworkRetries?: number;
   /** Custom fetch (proxies, instrumentation, tests). Defaults to the global fetch. */
   fetch?: typeof fetch;
+  /**
+   * Name (and version) of the plugin or platform you build on the SDK, e.g.
+   * `{ name: 'acme-store', version: '2.1.0' }`. Sent in the `VexPay-Client` header and the
+   * User-Agent so VEX Pay can tell integrations apart. Never used for auth.
+   */
+  appInfo?: AppInfo;
 }
 
 export class VexPay {
@@ -91,6 +98,7 @@ export class VexPay {
       timeoutMs: options.timeoutMs ?? 30_000,
       maxNetworkRetries: options.maxNetworkRetries ?? 2,
       fetch: fetchImpl.bind(globalThis),
+      appInfo: validateAppInfo(options.appInfo),
     };
     this.http = new HttpClient(config);
 

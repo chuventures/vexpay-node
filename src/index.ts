@@ -33,3 +33,4 @@ export {
   type CopPaymentWebhookData,
 } from './webhooks';
 export { VERSION } from './version';
+export type { AppInfo } from './client-info';

@@ -1,10 +1,11 @@
 import {
   VexPayConnectionError,
   VexPayError,
+  VexPayRateLimitError,
   VexPayTimeoutError,
   errorFromResponse,
 } from './errors';
-import { VERSION } from './version';
+import { clientHeader, userAgent, type AppInfo } from './client-info';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -28,6 +29,8 @@ export interface CoreConfig {
   timeoutMs: number;
   maxNetworkRetries: number;
   fetch: typeof fetch;
+  /** Integration built on the SDK, already validated. */
+  appInfo?: AppInfo;
   /** Test hook — defaults to setTimeout. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -40,10 +43,6 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function userAgent(): string {
-  const runtime = typeof process !== 'undefined' && process.version ? ` node/${process.version}` : '';
-  return `vexpay-node/${VERSION}${runtime}`;
-}
 
 /** Retry-After as seconds or an HTTP date → milliseconds, capped. */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
@@ -61,9 +60,14 @@ export function backoffDelay(attempt: number, random = Math.random): number {
   return Math.round(ceiling / 2 + random() * (ceiling / 2));
 }
 
+/**
+ * A 429 is retried only when it is VEX Pay's rate limiter (body `error: "rate_limited"` or a
+ * `RateLimit` header). Other 429s are risk declines (CARD_VELOCITY_BLOCKED, PAYER_BLOCKED…):
+ * retrying them never helps, so they surface at once.
+ */
 function isRetryable(error: VexPayError): boolean {
   if (error instanceof VexPayConnectionError) return true;
-  if (error.status === 429) return true;
+  if (error.status === 429) return error instanceof VexPayRateLimitError && error.isRateLimit;
   if (error.status !== undefined && error.status >= 500) return true;
   return error.status === 409 && error.code === 'idempotency_request_in_progress';
 }
@@ -88,9 +92,13 @@ async function readBody(response: Response): Promise<unknown> {
 
 export class HttpClient {
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly userAgent: string;
+  private readonly clientHeader: string;
 
   constructor(private readonly config: CoreConfig) {
     this.sleep = config.sleep ?? defaultSleep;
+    this.userAgent = userAgent(config.appInfo);
+    this.clientHeader = clientHeader(config.appInfo);
   }
 
   async request<T>(
@@ -106,7 +114,8 @@ export class HttpClient {
     const headers: Record<string, string> = {
       accept: 'application/json',
       'x-api-key': this.config.apiKey,
-      'user-agent': userAgent(),
+      'user-agent': this.userAgent,
+      'vexpay-client': this.clientHeader,
     };
     if (params.body !== undefined) headers['content-type'] = 'application/json';
     // One key for every attempt of this call: a retried POST can never charge twice.
@@ -121,7 +130,7 @@ export class HttpClient {
         const response = await this.send(url, { method, headers, body }, timeoutMs, options.signal);
         const parsed = await readBody(response);
         if (response.ok) return parsed as T;
-        error = errorFromResponse(response.status, parsed, response.headers.get('x-request-id') ?? undefined);
+        error = errorFromResponse(response.status, parsed, response.headers.get('x-request-id') ?? undefined, response.headers);
         retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
       } catch (caught) {
         if (!(caught instanceof VexPayError)) throw caught;
