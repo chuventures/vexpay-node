@@ -101,6 +101,31 @@ export interface PaymentWebhookData {
   livemode: boolean;
   /** Present when the payment came from a checkout session. */
   checkoutSession?: { id: string; reference: string | null; metadata: Record<string, string> };
+  /**
+   * Pago Móvil paid in several transfers: each transfer counted so far, oldest first. On
+   * `payment.completed` (all of them), on `payment.pending` (sent once per transfer that does not
+   * complete the payment yet) and on an expired `payment.failed` that had money on it.
+   */
+  transfers?: PaymentWebhookTransfer[];
+  /** `payment.pending` / expired `payment.failed` of a Pago Móvil paid in several transfers: bolívars received so far. */
+  paidVesAmount?: number;
+  /** `payment.pending` of a Pago Móvil paid in several transfers: bolívars still missing (`vesAmount` − `paidVesAmount`). */
+  missingVesAmount?: number;
+  /** `payment.pending` of a Pago Móvil paid in several transfers: when the payment expires if the rest does not arrive. */
+  expiresAt?: string;
+  /**
+   * Expired `payment.failed` that had money on it: `true`. VEX Pay support refunds what arrived
+   * (`paidVesAmount`, `transfers`) to the buyer.
+   */
+  refundPending?: boolean;
+}
+
+/** One Pago Móvil transfer counted toward a payment. */
+export interface PaymentWebhookTransfer {
+  reference: string | null;
+  vesAmount: number;
+  /** ISO 8601 time the transfer arrived. */
+  at: string;
 }
 
 /**

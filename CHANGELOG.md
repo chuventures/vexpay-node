@@ -1,5 +1,9 @@
 # @vexpay/node
 
+## 0.25.0
+
+- Webhooks: `PaymentWebhookData` gains `transfers` (`PaymentWebhookTransfer`: `reference`, `vesAmount`, `at`), `paidVesAmount`, `missingVesAmount`, `expiresAt` and `refundPending`. A Pago Móvil paid in several transfers now sends `payment.pending` for each transfer that does not complete it yet (same `paymentId` every time, so handle it idempotently), with what arrived, what is missing and when it expires. If the rest never arrives, the expired `payment.failed` carries `paidVesAmount`, `transfers` and `refundPending: true`: VEX Pay support refunds the buyer.
+
 ## 0.24.0
 
 ### Minor Changes

@@ -30,6 +30,7 @@ export {
   type WebhookEvent,
   type WebhookEventName,
   type PaymentWebhookData,
+  type PaymentWebhookTransfer,
   type CopPaymentWebhookData,
 } from './webhooks';
 export { VERSION } from './version';

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { VexPay, VexPaySignatureVerificationError, WEBHOOK_EVENT_NAMES } from '../src/index';
+import { VexPay, VexPaySignatureVerificationError, WEBHOOK_EVENT_NAMES, type PaymentWebhookData, type PaymentWebhookTransfer } from '../src/index';
 
 type Vector = { name: string; body: string; header: string | null; valid: boolean; reason?: string };
 const vectors = JSON.parse(
@@ -90,5 +90,46 @@ describe('webhook event names', () => {
       readFileSync(resolve(__dirname, '../../sdk-spec/fixtures/webhook-events.json'), 'utf8'),
     ) as { events: string[] };
     expect([...WEBHOOK_EVENT_NAMES]).toEqual(events);
+  });
+});
+
+describe('Pago Móvil paid in several transfers (pago-movil-partial-webhooks)', () => {
+  const { webhooks } = new VexPay('sk_test_webhooks');
+  const deliver = (event: string, data: Record<string, unknown>) => {
+    const payload = JSON.stringify({ event, data: { livemode: true, ...data }, timestamp: 't' });
+    const header = webhooks.generateTestHeader({ payload, secret: 'whsec', timestamp: 1_790_000_000 });
+    return webhooks.constructEvent(payload, header, 'whsec', { now: 1_790_000_000 });
+  };
+
+  it('payment.pending carries the progress and the transfers so far', () => {
+    const event = deliver('payment.pending', {
+      paymentId: 'pay-1',
+      status: 'PENDING',
+      method: 'PAGO_MOVIL',
+      vesAmount: 1837.53,
+      paidVesAmount: 1500,
+      missingVesAmount: 337.53,
+      expiresAt: '2026-11-24T01:47:26.112Z',
+      transfers: [{ reference: '063269956294', vesAmount: 1500, at: '2026-11-23T01:47:26.111Z' }],
+    });
+    expect(event.event).toBe('payment.pending');
+    const data = event.data as PaymentWebhookData;
+    expect(data.paidVesAmount).toBe(1500);
+    expect(data.missingVesAmount).toBe(337.53);
+    expect(data.transfers?.[0]?.reference).toBe('063269956294');
+    expectTypeOf(data.transfers).toEqualTypeOf<PaymentWebhookTransfer[] | undefined>();
+    expectTypeOf(data.refundPending).toEqualTypeOf<boolean | undefined>();
+  });
+
+  it('an expired payment.failed with money on it says a refund is pending', () => {
+    const data = deliver('payment.failed', {
+      paymentId: 'pay-1',
+      status: 'FAILED',
+      failureCode: 'expired',
+      paidVesAmount: 1500,
+      refundPending: true,
+      transfers: [{ reference: '063269956294', vesAmount: 1500, at: '2026-11-23T01:47:26.111Z' }],
+    }).data as PaymentWebhookData;
+    expect(data).toMatchObject({ failureCode: 'expired', paidVesAmount: 1500, refundPending: true });
   });
 });
