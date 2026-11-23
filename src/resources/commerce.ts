@@ -1,7 +1,7 @@
 import type { RequestOptions } from '../core';
 import { PagePromise } from '../pagination';
 import { APIResource } from '../resource';
-import type { QueryParams, RequestBody } from '../types';
+import type { QueryParams, RequestBody, Schemas } from '../types';
 
 /** Single-purchase checkouts: redirect to `url`, or embed with @vexpay/js using `clientSecret`. */
 export class CheckoutSessions extends APIResource {
@@ -55,15 +55,50 @@ export class Products extends APIResource {
   }
 }
 
+/**
+ * Payment links: one-shot, fixed-amount links (`kind: 'one_shot'`, ids `plk_…`) and product links
+ * (`kind: 'product'`, created with `products.createLink()`).
+ */
 export class PaymentLinks extends APIResource {
+  /**
+   * Create a one-shot link for a fixed USD amount, e.g. `{ amount: '25.00', description: 'Torta' }`.
+   * Share its `url`; it is paid once. Seller accounts only.
+   */
+  create(params: RequestBody<'PaymentLinks_create'>, options?: RequestOptions) {
+    return this.call('PaymentLinks_create', { body: params }, options);
+  }
+
+  /**
+   * One-shot and product links, newest first; each item has `kind`. Filter with `kind` and `status`.
+   * Await for one page, or `for await` over every link.
+   */
+  list(params: QueryParams<'PaymentLinks_list'> = {}, options?: RequestOptions) {
+    return new PagePromise<Schemas['PaymentLinkListDto']>(
+      (cursor) => this.call('PaymentLinks_list', { query: { ...params, cursor } }, options),
+      params.cursor,
+    );
+  }
+
+  /** A one-shot or product link; check `kind`. */
   retrieve(id: string, options?: RequestOptions) {
     return this.call('PaymentLinks_get', { path: { id } }, options);
   }
 
+  /**
+   * Cancel an `ACTIVE` or `EXPIRED` one-shot link (cancelling a cancelled link is a no-op).
+   * A paid link or a product link fails with `payment_link_not_cancellable`; turn product links off
+   * with `update(id, { status: 'disabled' })`.
+   */
+  cancel(id: string, options?: RequestOptions) {
+    return this.call('PaymentLinks_cancel', { path: { id } }, options);
+  }
+
+  /** Product links only: one-shot links answer 409 `payment_link_not_editable`. */
   update(id: string, params: RequestBody<'PaymentLinks_update'>, options?: RequestOptions) {
     return this.call('PaymentLinks_update', { path: { id }, body: params }, options);
   }
 
+  /** Product links only: one-shot links answer 409 `payment_link_not_editable`. */
   delete(id: string, options?: RequestOptions) {
     return this.call('PaymentLinks_remove', { path: { id } }, options);
   }

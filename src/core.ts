@@ -80,8 +80,9 @@ function buildUrl(baseUrl: string, path: string, query?: Record<string, QueryVal
   return url.toString();
 }
 
-async function readBody(response: Response): Promise<unknown> {
+async function readBody(response: Response, asText = false): Promise<unknown> {
   const text = await response.text();
+  if (asText) return text;
   if (!text) return undefined;
   try {
     return JSON.parse(text);
@@ -104,7 +105,13 @@ export class HttpClient {
   async request<T>(
     method: HttpMethod,
     path: string,
-    params: { query?: Record<string, QueryValue>; body?: unknown } = {},
+    params: {
+      query?: Record<string, QueryValue>;
+      body?: unknown;
+      /** `text` returns the raw success body (e.g. a CSV) instead of parsing JSON. Errors are still parsed. */
+      responseType?: 'json' | 'text';
+      accept?: string;
+    } = {},
     options: RequestOptions = {},
   ): Promise<T> {
     const maxRetries = options.maxNetworkRetries ?? this.config.maxNetworkRetries;
@@ -112,7 +119,7 @@ export class HttpClient {
     const url = buildUrl(this.config.baseUrl, path, params.query);
 
     const headers: Record<string, string> = {
-      accept: 'application/json',
+      accept: params.accept ?? 'application/json',
       'x-api-key': this.config.apiKey,
       'user-agent': this.userAgent,
       'vexpay-client': this.clientHeader,
@@ -128,8 +135,8 @@ export class HttpClient {
 
       try {
         const response = await this.send(url, { method, headers, body }, timeoutMs, options.signal);
+        if (response.ok) return (await readBody(response, params.responseType === 'text')) as T;
         const parsed = await readBody(response);
-        if (response.ok) return parsed as T;
         error = errorFromResponse(response.status, parsed, response.headers.get('x-request-id') ?? undefined, response.headers);
         retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
       } catch (caught) {

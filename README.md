@@ -349,7 +349,7 @@ if (latest.status === 'completed' && latest.heldVes !== '0.00') {
 
 ## Errors
 
-Every error extends `VexPayError` and carries `status`, the API `code` (e.g. `insufficient_balance`), and the response `body`.
+Every error extends `VexPayError` and carries `status`, the API `code` (e.g. `insufficient_balance`), `docUrl` (the code's entry on https://docs.vexpay.app/errors) and the response `body`.
 
 ```ts
 import VexPay, { VexPayConflictError, VexPayError, VexPayInvalidRequestError } from '@vexpay/node';
@@ -544,7 +544,7 @@ console.log(describe, {} as NewPayout, {} as Session);
 | `balance` | `retrieve` |
 | `balance.transactions` | `list` |
 | `balance.topups` | `create`, `list`, `retrieve`, `instant`, `simulate` |
-| `payments` | `retrieve`, `retrieveByRef`, `reverse`, `methods` |
+| `payments` | `list`, `export`, `retrieve`, `retrieveByRef`, `reverse`, `methods` |
 | `payments.c2p` | `request`, `execute` |
 | `payments.vpos` | `create` |
 | `payments.pagoMovil` | `receivingAccount`, `verify` |
@@ -567,9 +567,9 @@ console.log(describe, {} as NewPayout, {} as Session);
 | `merchants.marketplaceSettings` | `retrieve`, `update` |
 | `payouts` | `create`, `createInstant`, `createBatch`, `list`, `retrieve`, `retrieveByRef` |
 | `products` | `create`, `list`, `retrieve`, `update`, `delete`, `createLink`, `listLinks` |
-| `paymentLinks` | `retrieve`, `update`, `delete` |
+| `paymentLinks` | `create`, `list`, `retrieve`, `cancel`, `update`, `delete` |
 | `tenantPayoutAccount` | `retrieve`, `upsert`, `create`, `startVerification`, `confirmVerification` |
-| `webhookEndpoints` | `create`, `list`, `update`, `delete`, `sendTest` |
+| `webhookEndpoints` | `create`, `list`, `update`, `delete`, `sendTest`, `listDeliveries`, `resendDelivery`, `rotateSecret` |
 | `customers` | `create`, `list`, `retrieve`, `update`, `delete` |
 | `customers.paymentMethods` | `list` |
 | `prices` | `create`, `list`, `retrieve`, `update` |

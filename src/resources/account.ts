@@ -1,7 +1,7 @@
 import type { RequestOptions } from '../core';
 import { PagePromise } from '../pagination';
 import { APIResource } from '../resource';
-import type { QueryParams, RequestBody } from '../types';
+import type { QueryParams, RequestBody, Schemas } from '../types';
 
 /** Venezuelan bank catalog (SIMF codes, supported services, logos). */
 export class Banks extends APIResource {
@@ -150,5 +150,38 @@ export class WebhookEndpoints extends APIResource {
   /** Send a `notification.test` delivery to your endpoints. */
   sendTest(options?: RequestOptions) {
     return this.call('Notifications_sendTest', {}, options);
+  }
+
+  /**
+   * One endpoint's deliveries, newest first: status (`pending`, `retrying`, `success`, `failed`),
+   * attempts, the next automatic retry and your endpoint's last reply. Filter with `status` and `event`.
+   * Await for one page, or `for await` over every delivery.
+   */
+  listDeliveries(id: string, params: QueryParams<'Webhooks_listDeliveries'> = {}, options?: RequestOptions) {
+    return new PagePromise<Schemas['WebhookDeliveryListDto']>(
+      (cursor) => this.call('Webhooks_listDeliveries', { path: { id }, query: { ...params, cursor } }, options),
+      params.cursor,
+    );
+  }
+
+  /**
+   * Send a delivery again now, with the same body and `VexPay-Event-Id` (deduplicate on it).
+   * Answers 202 with the delivery; a success clears any scheduled retry.
+   */
+  resendDelivery(id: string, deliveryId: string, options?: RequestOptions) {
+    return this.call('Webhooks_resendDelivery', { path: { id, deliveryId } }, options);
+  }
+
+  /**
+   * Issue a new signing secret. The response is the only time `secret` is shown: store it.
+   * The previous secret keeps signing (a second `v1=` entry) for `expiresInHours` (0–168, default 24);
+   * pass 0 to stop it at once after a leak.
+   */
+  rotateSecret(
+    id: string,
+    params: Partial<RequestBody<'Webhooks_rotateSecret'>> = {},
+    options?: RequestOptions,
+  ) {
+    return this.call('Webhooks_rotateSecret', { path: { id }, body: params }, options);
   }
 }

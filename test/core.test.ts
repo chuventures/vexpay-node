@@ -64,7 +64,6 @@ describe('client configuration', () => {
 describe('payments.pagoMovil.receivingAccount', () => {
   it('GETs the receiving account with no body and returns it typed', async () => {
     const account = {
-      provider: 'r4',
       bankCode: '0169',
       bankName: 'R4 Conecta',
       phone: '04125555555',

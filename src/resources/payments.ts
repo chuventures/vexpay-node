@@ -1,6 +1,11 @@
 import type { RequestOptions } from '../core';
+import { PagePromise } from '../pagination';
 import { APIResource } from '../resource';
-import type { RequestBody } from '../types';
+import type { QueryParams, RequestBody, Schemas } from '../types';
+
+/** Filters shared by `payments.list()` and `payments.export()`. */
+export type PaymentListParams = QueryParams<'Payments_listPayments'>;
+export type PaymentExportParams = QueryParams<'Payments_exportPayments'>;
 
 /** Pago Móvil C2P: request the bank OTP, then charge with the customer's token. */
 export class C2p extends APIResource {
@@ -105,6 +110,27 @@ export class Payments extends APIResource {
   /** Bolívar methods your account can take now (`pago_movil`, `c2p`, `vpos`), with a reason when unavailable. */
   methods(options?: RequestOptions) {
     return this.call('Payments_listPaymentMethods', {}, options);
+  }
+
+  /**
+   * Your Bolívar sale payments, newest first (top-ups and partial transfers are not listed).
+   * Filters: `status` and `method` (comma lists), `merchantId`, `externalRef`, `createdFrom` / `createdTo`
+   * (ISO 8601; a date alone is a Caracas day). Await for one page, or `for await` over every payment.
+   */
+  list(params: PaymentListParams = {}, options?: RequestOptions) {
+    return new PagePromise<Schemas['PaymentListDto']>(
+      (cursor) => this.call('Payments_listPayments', { query: { ...params, cursor } }, options),
+      params.cursor,
+    );
+  }
+
+  /**
+   * The same filters as `list()`, as CSV text (header row, oldest first). At most 366 days
+   * (default: the last 31) and 50,000 rows: longer ranges fail with `export_range_too_long`,
+   * bigger exports with `export_too_large`.
+   */
+  export(params: PaymentExportParams = {}, options?: RequestOptions): Promise<string> {
+    return this.callText('Payments_exportPayments', { query: params, accept: 'text/csv' }, options);
   }
 
   retrieve(id: string, options?: RequestOptions) {

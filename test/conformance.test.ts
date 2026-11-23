@@ -53,6 +53,7 @@ describe('conformance: error-mapping.json', () => {
       body: unknown;
       errorClass: ErrorClassName;
       code: string | null;
+      docUrl?: string | null;
       message: string;
       maxNetworkRetries?: number;
     }>;
@@ -76,6 +77,7 @@ describe('conformance: error-mapping.json', () => {
     expect(error).toMatchObject({
       status: c.status,
       code: c.code ?? undefined,
+      docUrl: c.docUrl ?? undefined,
       body: c.body,
       requestId: fixture.requestId,
       message: c.message,

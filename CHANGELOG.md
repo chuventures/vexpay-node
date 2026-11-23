@@ -1,5 +1,14 @@
 # @vexpay/node
 
+## 0.26.0
+
+- Webhook endpoints: `webhookEndpoints.listDeliveries(id, { status, event, limit, cursor })` (auto-paging: `for await`), `resendDelivery(id, deliveryId)` and `rotateSecret(id, { expiresInHours })`. Failed deliveries are now retried automatically (`retrying` with `nextAttemptAt`), always with the same body and `VexPay-Event-Id`, so deduplicate on it. During a rotation both secrets sign (two `v1=` entries); `webhooks.constructEvent` already accepts either.
+- Payments: `payments.list({ status, method, merchantId, externalRef, createdFrom, createdTo, limit, cursor })` (auto-paging) and `payments.export(filters)`, which returns the CSV text (at most 366 days and 50,000 rows: `export_range_too_long`, `export_too_large`).
+- Payment links: `paymentLinks.create({ amount, description, reference?, expiresAt? })` makes a one-shot link (`kind: 'one_shot'`), `paymentLinks.list({ kind, status })` (auto-paging) lists one-shot and product links, and `paymentLinks.cancel(id)` cancels a one-shot link. `paymentLinks.retrieve(id)` now returns either kind (check `kind`); `update` and `delete` are unchanged and work on product links only.
+- Errors: `VexPayError.code` reads the API's new stable `code` field first and falls back to `error`, so validation errors now have a code (`validation_failed`) and risk or bank declines keep theirs (`CARD_VELOCITY_BLOCKED`, `AM04`). New `VexPayError.docUrl` links to the code on https://docs.vexpay.app/errors.
+
+- `PagoMovilReceivingAccountDto` (`payments.pagoMovil.receivingAccount()`) no longer has `provider`: the API stopped returning it (tenant-facing responses never name the bank provider). Use `bankCode` / `bankName` to show the buyer where to pay.
+
 ## 0.25.0
 
 - Webhooks: `PaymentWebhookData` gains `transfers` (`PaymentWebhookTransfer`: `reference`, `vesAmount`, `at`), `paidVesAmount`, `missingVesAmount`, `expiresAt` and `refundPending`. A Pago Móvil paid in several transfers now sends `payment.pending` for each transfer that does not complete it yet (same `paymentId` every time, so handle it idempotently), with what arrived, what is missing and when it expires. If the rest never arrives, the expired `payment.failed` carries `paidVesAmount`, `transfers` and `refundPending: true`: VEX Pay support refunds the buyer.

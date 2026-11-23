@@ -1,22 +1,27 @@
+type ErrorDetails = { status?: number; code?: string; docUrl?: string; body?: unknown; requestId?: string };
+
 /** Every error the SDK throws extends VexPayError. */
 export class VexPayError extends Error {
   /** HTTP status, when the API answered. */
   readonly status?: number;
-  /** Machine-readable API code, e.g. `insufficient_balance`. */
+  /**
+   * Stable API code: the body's `code` (e.g. `insufficient_balance`, `validation_failed`, or an
+   * uppercase risk or bank code such as `CARD_VELOCITY_BLOCKED`), else a lowercase `error`.
+   */
   readonly code?: string;
+  /** Docs page for `code`, e.g. `https://docs.vexpay.app/errors#insufficient_balance`, when the API sent one. */
+  readonly docUrl?: string;
   /** Parsed response body, when the API answered. */
   readonly body?: unknown;
   /** Request id from the `x-request-id` response header, when present. */
   readonly requestId?: string;
 
-  constructor(
-    message: string,
-    details: { status?: number; code?: string; body?: unknown; requestId?: string } = {},
-  ) {
+  constructor(message: string, details: ErrorDetails = {}) {
     super(message);
     this.name = new.target.name;
     this.status = details.status;
     this.code = details.code;
+    this.docUrl = details.docUrl;
     this.body = details.body;
     this.requestId = details.requestId;
   }
@@ -53,11 +58,7 @@ export class VexPayRateLimitError extends VexPayError {
 
   constructor(
     message: string,
-    details: {
-      status?: number;
-      code?: string;
-      body?: unknown;
-      requestId?: string;
+    details: ErrorDetails & {
       isRateLimit?: boolean;
       retryAfterSeconds?: number;
       rateLimit?: string;
@@ -84,7 +85,24 @@ export class VexPayTimeoutError extends VexPayConnectionError {}
 /** A webhook signature did not verify (see `webhooks.constructEvent`). */
 export class VexPaySignatureVerificationError extends VexPayError {}
 
+/** Legacy `error` values that are codes (not HTTP reason phrases such as `Bad Request`). */
 const MACHINE_CODE = /^[a-z][a-z0-9_]*$/;
+/** `code` is stable: lowercase snake_case, or an uppercase risk or bank code (`PAYER_BLOCKED`, `AM04`). */
+const API_CODE = /^[A-Za-z0-9][A-Za-z0-9_]*$/;
+
+/** The body's `code` first, then a machine-readable `error` (APIs before `code` existed). */
+function codeFrom(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const { code, error } = body as { code?: unknown; error?: unknown };
+  if (typeof code === 'string' && API_CODE.test(code)) return code;
+  if (typeof error === 'string' && MACHINE_CODE.test(error)) return error;
+  return undefined;
+}
+
+function docUrlFrom(body: unknown): string | undefined {
+  const docUrl = body && typeof body === 'object' ? (body as { docUrl?: unknown }).docUrl : undefined;
+  return typeof docUrl === 'string' && docUrl ? docUrl : undefined;
+}
 
 function messageFrom(body: unknown, status: number): string {
   if (body && typeof body === 'object') {
@@ -104,9 +122,8 @@ export function errorFromResponse(
   requestId?: string,
   headers?: { get(name: string): string | null },
 ): VexPayError {
-  const rawCode = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
-  const code = typeof rawCode === 'string' && MACHINE_CODE.test(rawCode) ? rawCode : undefined;
-  const details = { status, code, body, requestId };
+  const code = codeFrom(body);
+  const details = { status, code, docUrl: docUrlFrom(body), body, requestId };
   const message = messageFrom(body, status);
 
   if (status === 401) return new VexPayAuthenticationError(message, details);
@@ -117,7 +134,8 @@ export function errorFromResponse(
     const retryAfter = Number(headers?.get('retry-after') ?? NaN);
     return new VexPayRateLimitError(message, {
       ...details,
-      isRateLimit: Boolean(rateLimit) || (body as { error?: unknown } | null)?.error === 'rate_limited',
+      isRateLimit:
+        Boolean(rateLimit) || code === 'rate_limited' || (body as { error?: unknown } | null)?.error === 'rate_limited',
       retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : undefined,
       rateLimit,
       rateLimitPolicy: headers?.get('ratelimit-policy') ?? undefined,

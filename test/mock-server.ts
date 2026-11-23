@@ -11,6 +11,8 @@ export type RecordedRequest = {
 export type ScriptedResponse = {
   status: number;
   body?: unknown;
+  /** Sent as-is instead of the JSON-encoded `body` (e.g. a CSV). */
+  raw?: string;
   headers?: Record<string, string>;
   /** Delay before answering (for timeout tests). */
   delayMs?: number;
@@ -44,7 +46,7 @@ export async function mockServer(script: ScriptedResponse[] | Handler) {
       const send = () => {
         if (res.destroyed) return;
         res.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
-        res.end(answer.body === undefined ? '' : JSON.stringify(answer.body));
+        res.end(answer.raw ?? (answer.body === undefined ? '' : JSON.stringify(answer.body)));
       };
       if (answer.delayMs) setTimeout(send, answer.delayMs);
       else send();
