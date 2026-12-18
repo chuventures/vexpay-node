@@ -755,7 +755,7 @@ export interface paths {
         put?: never;
         /**
          * Refund a COP payment in full
-         * @description Bre-B, Nequi and Daviplata payments: within 96 hours of completion. The amount credited to you is debited from your COP balance and the fee is returned. Partial refunds are not supported.
+         * @description Within 96 hours of completion. The amount credited to you is debited from your COP balance and the fee is returned. Bre-B, Nequi and Daviplata are refunded at once (200). PSE refunds are paid back to the buyer by VEX Pay: the answer is 202 with `refund.status: "requested"`, the amount leaves your available balance now, and `payment.reversed` is sent once the buyer has been paid. Partial refunds are not supported.
          */
         post: operations["CopPayments_refund"];
         delete?: never;
@@ -778,6 +778,346 @@ export interface paths {
         get: operations["CopPayments_balance"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List merchants or lookup by externalRef
+         * @description Without query params, returns a paginated list (`items`, `nextCursor`). Pass `externalRef` for a single-merchant lookup. Optional filters: `status`, `isActive` (true|false), `cursor`, `limit` (1–100, default 25). For payout pickers use `status=verified&isActive=true`. Each merchant includes `payoutMethods[]`; top-level `bankCode`/`destination` mirror the default method.
+         */
+        get: operations["Merchants_listOrGetByRef"];
+        put?: never;
+        /**
+         * Register a merchant (optionally with an initial Pago Móvil payout method)
+         * @description Provide bankCode + phone together to create the first payout method, or omit both to create a merchant shell. `externalRef` is the idempotency key (same payload → 200 replay; conflicting payload → 409 `external_ref_conflict`). Responses with an empty payoutMethods[] include `message` explaining that no payout method exists yet — add one via POST /v1/merchants/:id/payout-methods before verify or payout.
+         */
+        post: operations["Merchants_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/payout-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List payout methods for a merchant
+         * @description Returns every Pago Móvil destination (`items[]`) with status, isDefault, and masked destination. Prefer this over reading only top-level merchant bankCode/destination.
+         */
+        get: operations["Merchants_listPayoutMethods"];
+        put?: never;
+        /**
+         * Add a Pago Móvil payout method to a merchant
+         * @description Registers another bankCode + phone. The first method created with the merchant is default; additional methods start as non-default and pending_verification until micro-deposit confirm.
+         */
+        post: operations["Merchants_addPayoutMethod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/payout-methods/{methodId}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a payout method as the merchant default
+         * @description Clears isDefault on other methods. Top-level merchant bankCode/destination mirror this method. Payouts without payoutMethodId prefer the default verified method.
+         */
+        post: operations["Merchants_setDefaultPayoutMethod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/payout-methods/{methodId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a payout method
+         * @description Removes a Pago Móvil destination. If it was the default, another method is promoted (verified preferred). Historical payouts keep bank/phone snapshots; their payoutMethodId is cleared.
+         */
+        delete: operations["Merchants_deletePayoutMethod"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/payout-methods/{methodId}/verify/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start micro-deposit verification for a payout method
+         * @description Sends two secret 0.XX micro-deposits to that method’s Pago Móvil destination. Amounts are never returned in the API response, logs, or webhooks. Ask the merchant what they received, then confirm with POST …/verify within 2 days.
+         */
+        post: operations["Merchants_startVerifyMethod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/payout-methods/{methodId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm micro-deposit amounts for a payout method
+         * @description Submit the two exact 0.XX amounts the merchant received (order-insensitive). On success the method becomes verified and can be selected via payoutMethodId on POST /v1/payouts.
+         */
+        post: operations["Merchants_confirmVerifyMethod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get seller pending/available balance
+         * @description Returns Connect-style pendingVes and availableVes for the merchant under this platform tenant.
+         */
+        get: operations["Merchants_getBalance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transfer platform float to seller pending balance
+         * @description Debits the tenant balance (SELLER_TRANSFER, available first, then funds still under the balance hold) and credits merchant pending. Send `amountVes`, or `amountUsd` to credit a USD amount converted at the official BCV rate (saved with the transfer; a replay with the same `transferKey` returns the original amounts and rate). When sellerHoldBusinessDays is 0 the credit is available at once, except the part paid with held funds, which becomes available when that hold ends. 503 `rate_unavailable` when no BCV rate can be read (nothing is recorded).
+         */
+        post: operations["Merchants_transfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List seller balance movements
+         * @description Every movement in this merchant's VES balance, newest first: credits (with `transferKey`, and `amountUsd` / `rate` when credited in USD), releases from pending to available, withdrawals, withdrawal fees, reversals and adjustments. `amountVes` is the signed change of the total balance (pending + available); a `release` row only moves money from pending to available, so its `amountVes` is 0.00 and `releasedVes` carries the amount. Page with `cursor`; a page can hold fewer than `limit` items.
+         */
+        get: operations["Merchants_listTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly seller statement
+         * @description Opening balance, every movement in the calendar month (America/Caracas time, oldest first) and closing balance; openingVes + Σ amountVes = closingVes. With `format=csv` returns the same as CSV with a running balance column.
+         */
+        get: operations["Merchants_statement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get merchant details, payout methods, and verification status
+         * @description Includes payoutMethods[] and top-level bankCode/destination mirrors of the default method.
+         */
+        get: operations["Merchants_getById"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a merchant
+         * @description Hard-deletes the merchant and its payout methods when there is no payout history. Frees externalRef for re-registration. Returns 409 merchant_has_payouts (with payoutCount) if payouts exist — use PATCH isActive:false instead.
+         */
+        delete: operations["Merchants_remove"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a merchant (active / auto-payout / commission / checkout name, logo and color)
+         * @description Soft off-switch for payouts, optional autoPayoutEnabled for cron payouts from available balance, the merchant's negotiated applicationFeePercent (null = tenant default commission), and how the merchant appears on the hosted checkout: displayName, logoUrl (downloaded once and stored by VEX Pay) and brandColor. `name` cannot be changed.
+         */
+        patch: operations["Merchants_update"];
+        trace?: never;
+    };
+    "/v1/merchants/{id}/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Merchant compliance / lifecycle audit trail
+         * @description Append-only events (MERCHANT_CREATED, RIF_SUBMITTED, MERCHANT_ACTIVATED, CAPABILITY_ENABLED, MERCHANT_UPDATED, MERCHANT_RESTRICTED, …), oldest first.
+         */
+        get: operations["Merchants_listAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/verify/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start micro-deposit verification (default payout method)
+         * @description Legacy helper: verifies the default payout method. Prefer POST /v1/merchants/:id/payout-methods/:methodId/verify/start.
+         */
+        post: operations["Merchants_startVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/merchants/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm micro-deposit amounts (active / default payout method)
+         * @description Legacy helper: confirms the active verification session or default method. Prefer POST /v1/merchants/:id/payout-methods/:methodId/verify.
+         */
+        post: operations["Merchants_confirmVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/marketplace/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get marketplace settings
+         * @description The auto-payout default for new merchants and the minimum an automatic merchant payout sends.
+         */
+        get: operations["MarketplaceSettings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update marketplace settings
+         * @description Set `merchantAutoPayoutDefault` and/or `merchantAutoPayoutMinUsd`. The default applies to merchants created afterwards; existing merchants keep their `autoPayoutEnabled`. The minimum applies from the next 15-minute cycle.
+         */
+        patch: operations["MarketplaceSettings_update"];
+        trace?: never;
+    };
+    "/v1/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test event to subscribed webhook endpoints
+         * @description Fires a `notification.test` event to every active webhook endpoint subscribed to that event (or all events, depending on your subscription list). Use this to validate URL reachability and HMAC signature verification before going live. Returns 202 Accepted with `{ sent, event, tenantId }`. Limited to 10 calls per tenant per 10 minutes (429 beyond that).
+         */
+        post: operations["Notifications_sendTest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1149,346 +1489,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/merchants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List merchants or lookup by externalRef
-         * @description Without query params, returns a paginated list (`items`, `nextCursor`). Pass `externalRef` for a single-merchant lookup. Optional filters: `status`, `isActive` (true|false), `cursor`, `limit` (1–100, default 25). For payout pickers use `status=verified&isActive=true`. Each merchant includes `payoutMethods[]`; top-level `bankCode`/`destination` mirror the default method.
-         */
-        get: operations["Merchants_listOrGetByRef"];
-        put?: never;
-        /**
-         * Register a merchant (optionally with an initial Pago Móvil payout method)
-         * @description Provide bankCode + phone together to create the first payout method, or omit both to create a merchant shell. `externalRef` is the idempotency key (same payload → 200 replay; conflicting payload → 409 `external_ref_conflict`). Responses with an empty payoutMethods[] include `message` explaining that no payout method exists yet — add one via POST /v1/merchants/:id/payout-methods before verify or payout.
-         */
-        post: operations["Merchants_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/payout-methods": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List payout methods for a merchant
-         * @description Returns every Pago Móvil destination (`items[]`) with status, isDefault, and masked destination. Prefer this over reading only top-level merchant bankCode/destination.
-         */
-        get: operations["Merchants_listPayoutMethods"];
-        put?: never;
-        /**
-         * Add a Pago Móvil payout method to a merchant
-         * @description Registers another bankCode + phone. The first method created with the merchant is default; additional methods start as non-default and pending_verification until micro-deposit confirm.
-         */
-        post: operations["Merchants_addPayoutMethod"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/payout-methods/{methodId}/default": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set a payout method as the merchant default
-         * @description Clears isDefault on other methods. Top-level merchant bankCode/destination mirror this method. Payouts without payoutMethodId prefer the default verified method.
-         */
-        post: operations["Merchants_setDefaultPayoutMethod"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/payout-methods/{methodId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete a payout method
-         * @description Removes a Pago Móvil destination. If it was the default, another method is promoted (verified preferred). Historical payouts keep bank/phone snapshots; their payoutMethodId is cleared.
-         */
-        delete: operations["Merchants_deletePayoutMethod"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/payout-methods/{methodId}/verify/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start micro-deposit verification for a payout method
-         * @description Sends two secret 0.XX micro-deposits to that method’s Pago Móvil destination. Amounts are never returned in the API response, logs, or webhooks. Ask the merchant what they received, then confirm with POST …/verify within 2 days.
-         */
-        post: operations["Merchants_startVerifyMethod"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/payout-methods/{methodId}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm micro-deposit amounts for a payout method
-         * @description Submit the two exact 0.XX amounts the merchant received (order-insensitive). On success the method becomes verified and can be selected via payoutMethodId on POST /v1/payouts.
-         */
-        post: operations["Merchants_confirmVerifyMethod"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/balance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get seller pending/available balance
-         * @description Returns Connect-style pendingVes and availableVes for the merchant under this platform tenant.
-         */
-        get: operations["Merchants_getBalance"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/transfers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Transfer platform float to seller pending balance
-         * @description Debits the tenant balance (SELLER_TRANSFER, available first, then funds still under the balance hold) and credits merchant pending. Send `amountVes`, or `amountUsd` to credit a USD amount converted at the official BCV rate (saved with the transfer; a replay with the same `transferKey` returns the original amounts and rate). When sellerHoldBusinessDays is 0 the credit is available at once, except the part paid with held funds, which becomes available when that hold ends. 503 `rate_unavailable` when no BCV rate can be read (nothing is recorded).
-         */
-        post: operations["Merchants_transfer"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/transactions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List seller balance movements
-         * @description Every movement in this merchant's VES balance, newest first: credits (with `transferKey`, and `amountUsd` / `rate` when credited in USD), releases from pending to available, withdrawals, withdrawal fees, reversals and adjustments. `amountVes` is the signed change of the total balance (pending + available); a `release` row only moves money from pending to available, so its `amountVes` is 0.00 and `releasedVes` carries the amount. Page with `cursor`; a page can hold fewer than `limit` items.
-         */
-        get: operations["Merchants_listTransactions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/statement": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Monthly seller statement
-         * @description Opening balance, every movement in the calendar month (America/Caracas time, oldest first) and closing balance; openingVes + Σ amountVes = closingVes. With `format=csv` returns the same as CSV with a running balance column.
-         */
-        get: operations["Merchants_statement"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get merchant details, payout methods, and verification status
-         * @description Includes payoutMethods[] and top-level bankCode/destination mirrors of the default method.
-         */
-        get: operations["Merchants_getById"];
-        put?: never;
-        post?: never;
-        /**
-         * Delete a merchant
-         * @description Hard-deletes the merchant and its payout methods when there is no payout history. Frees externalRef for re-registration. Returns 409 merchant_has_payouts (with payoutCount) if payouts exist — use PATCH isActive:false instead.
-         */
-        delete: operations["Merchants_remove"];
-        options?: never;
-        head?: never;
-        /**
-         * Update a merchant (active / auto-payout / commission / checkout name, logo and color)
-         * @description Soft off-switch for payouts, optional autoPayoutEnabled for cron payouts from available balance, the merchant's negotiated applicationFeePercent (null = tenant default commission), and how the merchant appears on the hosted checkout: displayName, logoUrl (downloaded once and stored by VEX Pay) and brandColor. `name` cannot be changed.
-         */
-        patch: operations["Merchants_update"];
-        trace?: never;
-    };
-    "/v1/merchants/{id}/audit-events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Merchant compliance / lifecycle audit trail
-         * @description Append-only events (MERCHANT_CREATED, RIF_SUBMITTED, MERCHANT_ACTIVATED, CAPABILITY_ENABLED, MERCHANT_UPDATED, MERCHANT_RESTRICTED, …), oldest first.
-         */
-        get: operations["Merchants_listAuditEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/verify/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start micro-deposit verification (default payout method)
-         * @description Legacy helper: verifies the default payout method. Prefer POST /v1/merchants/:id/payout-methods/:methodId/verify/start.
-         */
-        post: operations["Merchants_startVerify"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/merchants/{id}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm micro-deposit amounts (active / default payout method)
-         * @description Legacy helper: confirms the active verification session or default method. Prefer POST /v1/merchants/:id/payout-methods/:methodId/verify.
-         */
-        post: operations["Merchants_confirmVerify"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/marketplace/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get marketplace settings
-         * @description The auto-payout default for new merchants and the minimum an automatic merchant payout sends.
-         */
-        get: operations["MarketplaceSettings_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update marketplace settings
-         * @description Set `merchantAutoPayoutDefault` and/or `merchantAutoPayoutMinUsd`. The default applies to merchants created afterwards; existing merchants keep their `autoPayoutEnabled`. The minimum applies from the next 15-minute cycle.
-         */
-        patch: operations["MarketplaceSettings_update"];
-        trace?: never;
-    };
-    "/v1/notifications/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a test event to subscribed webhook endpoints
-         * @description Fires a `notification.test` event to every active webhook endpoint subscribed to that event (or all events, depending on your subscription list). Use this to validate URL reachability and HMAC signature verification before going live. Returns 202 Accepted with `{ sent, event, tenantId }`. Limited to 10 calls per tenant per 10 minutes (429 beyond that).
-         */
-        post: operations["Notifications_sendTest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/checkout/sessions": {
         parameters: {
             query?: never;
@@ -1659,87 +1659,6 @@ export interface paths {
          * @description An ACTIVE or EXPIRED one-shot link becomes CANCELLED and can no longer be paid. Cancelling a CANCELLED link changes nothing. A PAID link, or a product link (disable it with PATCH instead), answers 409 payment_link_not_cancellable.
          */
         post: operations["PaymentLinks_cancel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/balance/topups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List balance top-ups
-         * @description Your latest top-ups, newest first, with this month’s limit usage.
-         */
-        get: operations["Topups_list"];
-        put?: never;
-        /**
-         * Start a balance top-up
-         * @description Load your own Bs balance with money that is not a sale (for example advertising income). Send the exact `amountVes` by Pago Móvil from `payerPhone` to the returned receiver before `expiresAt` (15 minutes); the top-up completes on its own when the transfer arrives. The fee (`feePercent` + `feeFixedUsd` at BCV) is charged on completion and the credit is held like any other credit, unless you release it early with POST /v1/balance/topups/{id}/instant. Each top-up needs a source-of-funds note and counts against your monthly limit (422 `topup_cap_exceeded`).
-         */
-        post: operations["Topups_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/balance/topups/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a balance top-up */
-        get: operations["Topups_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/balance/topups/{id}/instant": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Make a held top-up available now
-         * @description Releases the part of a completed top-up that is still held, for `instantFeePercent` of it (`instantFeeVes`). Idempotent: a repeat returns the same top-up without charging again. Only top-ups can be released early.
-         */
-        post: operations["Topups_instant"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/balance/topups/{id}/simulate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Test mode: complete a top-up
-         * @description Test-mode accounts only (404 on live): completes the top-up as if the Pago Móvil arrived.
-         */
-        post: operations["Topups_simulate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2066,6 +1985,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/balance/topups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List balance top-ups
+         * @description Your latest top-ups, newest first, with this month’s limit usage.
+         */
+        get: operations["Topups_list"];
+        put?: never;
+        /**
+         * Start a balance top-up
+         * @description Load your own Bs balance with money that is not a sale (for example advertising income). Send the exact `amountVes` by Pago Móvil from `payerPhone` to the returned receiver before `expiresAt` (15 minutes); the top-up completes on its own when the transfer arrives. The fee (`feePercent` + `feeFixedUsd` at BCV) is charged on completion and the credit is held like any other credit, unless you release it early with POST /v1/balance/topups/{id}/instant. Each top-up needs a source-of-funds note and counts against your monthly limit (422 `topup_cap_exceeded`).
+         */
+        post: operations["Topups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/balance/topups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a balance top-up */
+        get: operations["Topups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/balance/topups/{id}/instant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a held top-up available now
+         * @description Releases the part of a completed top-up that is still held, for `instantFeePercent` of it (`instantFeeVes`). Idempotent: a repeat returns the same top-up without charging again. Only top-ups can be released early.
+         */
+        post: operations["Topups_instant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/balance/topups/{id}/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test mode: complete a top-up
+         * @description Test-mode accounts only (404 on live): completes the top-up as if the Pago Móvil arrived.
+         */
+        post: operations["Topups_simulate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2119,7 +2119,7 @@ export interface components {
              *       "payment.failed"
              *     ]
              */
-            events: ("payment.pending" | "payment.completed" | "payment.failed" | "payment.canceled" | "payment.reversed" | "payment.chargeback" | "payment.chargeback_closed" | "merchant.verified" | "merchant.rejected" | "merchant.deactivated" | "merchant.reactivated" | "merchant.balance.updated" | "merchant.created" | "merchant.activated" | "merchant.updated" | "merchant.kyb_required" | "merchant.restricted" | "merchant.capability.updated" | "merchant.wallet_credit" | "payout.completed" | "payout.failed" | "conversion.created" | "conversion.completed" | "conversion.canceled" | "onward_payout.updated" | "tenant.status_changed" | "tenant.api_key.created" | "tenant.api_key.rotated" | "tenant.api_key.revoked" | "tenant.live_status_changed" | "customer.created" | "customer.updated" | "customer.deleted" | "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.trial_will_end" | "customer.subscription.reactivated" | "invoice.created" | "invoice.upcoming" | "invoice.paid" | "invoice.payment_attempt" | "invoice.payment_failed" | "invoice.overdue" | "invoice.voided" | "invoice.marked_uncollectible" | "payment_method.attached" | "payment_method.updated" | "payment_method.detached" | "test_clock.advancing" | "test_clock.ready" | "notification.test")[];
+            events: ("payment.pending" | "payment.completed" | "payment.failed" | "payment.canceled" | "payment.reversed" | "payment.chargeback" | "payment.chargeback_closed" | "payment.refund_requested" | "payment.refund_updated" | "merchant.verified" | "merchant.rejected" | "merchant.deactivated" | "merchant.reactivated" | "merchant.balance.updated" | "merchant.created" | "merchant.activated" | "merchant.updated" | "merchant.kyb_required" | "merchant.restricted" | "merchant.capability.updated" | "merchant.wallet_credit" | "payout.completed" | "payout.failed" | "conversion.created" | "conversion.completed" | "conversion.canceled" | "onward_payout.updated" | "tenant.status_changed" | "tenant.api_key.created" | "tenant.api_key.rotated" | "tenant.api_key.revoked" | "tenant.live_status_changed" | "customer.created" | "customer.updated" | "customer.deleted" | "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.trial_will_end" | "customer.subscription.reactivated" | "invoice.created" | "invoice.upcoming" | "invoice.paid" | "invoice.payment_attempt" | "invoice.payment_failed" | "invoice.overdue" | "invoice.voided" | "invoice.marked_uncollectible" | "payment_method.attached" | "payment_method.updated" | "payment_method.detached" | "test_clock.advancing" | "test_clock.ready" | "notification.test" | "seller.updated" | "seller.needs_info" | "seller.approved" | "seller.suspended")[];
         };
         WebhookEndpointDto: {
             /** Format: uuid */
@@ -2128,7 +2128,7 @@ export interface components {
             tenantId: string;
             /** Format: uri */
             url: string;
-            events: ("payment.pending" | "payment.completed" | "payment.failed" | "payment.canceled" | "payment.reversed" | "payment.chargeback" | "payment.chargeback_closed" | "merchant.verified" | "merchant.rejected" | "merchant.deactivated" | "merchant.reactivated" | "merchant.balance.updated" | "merchant.created" | "merchant.activated" | "merchant.updated" | "merchant.kyb_required" | "merchant.restricted" | "merchant.capability.updated" | "merchant.wallet_credit" | "payout.completed" | "payout.failed" | "conversion.created" | "conversion.completed" | "conversion.canceled" | "onward_payout.updated" | "tenant.status_changed" | "tenant.api_key.created" | "tenant.api_key.rotated" | "tenant.api_key.revoked" | "tenant.live_status_changed" | "customer.created" | "customer.updated" | "customer.deleted" | "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.trial_will_end" | "customer.subscription.reactivated" | "invoice.created" | "invoice.upcoming" | "invoice.paid" | "invoice.payment_attempt" | "invoice.payment_failed" | "invoice.overdue" | "invoice.voided" | "invoice.marked_uncollectible" | "payment_method.attached" | "payment_method.updated" | "payment_method.detached" | "test_clock.advancing" | "test_clock.ready" | "notification.test")[];
+            events: ("payment.pending" | "payment.completed" | "payment.failed" | "payment.canceled" | "payment.reversed" | "payment.chargeback" | "payment.chargeback_closed" | "payment.refund_requested" | "payment.refund_updated" | "merchant.verified" | "merchant.rejected" | "merchant.deactivated" | "merchant.reactivated" | "merchant.balance.updated" | "merchant.created" | "merchant.activated" | "merchant.updated" | "merchant.kyb_required" | "merchant.restricted" | "merchant.capability.updated" | "merchant.wallet_credit" | "payout.completed" | "payout.failed" | "conversion.created" | "conversion.completed" | "conversion.canceled" | "onward_payout.updated" | "tenant.status_changed" | "tenant.api_key.created" | "tenant.api_key.rotated" | "tenant.api_key.revoked" | "tenant.live_status_changed" | "customer.created" | "customer.updated" | "customer.deleted" | "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.trial_will_end" | "customer.subscription.reactivated" | "invoice.created" | "invoice.upcoming" | "invoice.paid" | "invoice.payment_attempt" | "invoice.payment_failed" | "invoice.overdue" | "invoice.voided" | "invoice.marked_uncollectible" | "payment_method.attached" | "payment_method.updated" | "payment_method.detached" | "test_clock.advancing" | "test_clock.ready" | "notification.test" | "seller.updated" | "seller.needs_info" | "seller.approved" | "seller.suspended")[];
             isActive: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -2154,7 +2154,7 @@ export interface components {
              *       "payout.completed"
              *     ]
              */
-            events?: ("payment.pending" | "payment.completed" | "payment.failed" | "payment.canceled" | "payment.reversed" | "payment.chargeback" | "payment.chargeback_closed" | "merchant.verified" | "merchant.rejected" | "merchant.deactivated" | "merchant.reactivated" | "merchant.balance.updated" | "merchant.created" | "merchant.activated" | "merchant.updated" | "merchant.kyb_required" | "merchant.restricted" | "merchant.capability.updated" | "merchant.wallet_credit" | "payout.completed" | "payout.failed" | "conversion.created" | "conversion.completed" | "conversion.canceled" | "onward_payout.updated" | "tenant.status_changed" | "tenant.api_key.created" | "tenant.api_key.rotated" | "tenant.api_key.revoked" | "tenant.live_status_changed" | "customer.created" | "customer.updated" | "customer.deleted" | "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.trial_will_end" | "customer.subscription.reactivated" | "invoice.created" | "invoice.upcoming" | "invoice.paid" | "invoice.payment_attempt" | "invoice.payment_failed" | "invoice.overdue" | "invoice.voided" | "invoice.marked_uncollectible" | "payment_method.attached" | "payment_method.updated" | "payment_method.detached" | "test_clock.advancing" | "test_clock.ready" | "notification.test")[];
+            events?: ("payment.pending" | "payment.completed" | "payment.failed" | "payment.canceled" | "payment.reversed" | "payment.chargeback" | "payment.chargeback_closed" | "payment.refund_requested" | "payment.refund_updated" | "merchant.verified" | "merchant.rejected" | "merchant.deactivated" | "merchant.reactivated" | "merchant.balance.updated" | "merchant.created" | "merchant.activated" | "merchant.updated" | "merchant.kyb_required" | "merchant.restricted" | "merchant.capability.updated" | "merchant.wallet_credit" | "payout.completed" | "payout.failed" | "conversion.created" | "conversion.completed" | "conversion.canceled" | "onward_payout.updated" | "tenant.status_changed" | "tenant.api_key.created" | "tenant.api_key.rotated" | "tenant.api_key.revoked" | "tenant.live_status_changed" | "customer.created" | "customer.updated" | "customer.deleted" | "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" | "customer.subscription.trial_will_end" | "customer.subscription.reactivated" | "invoice.created" | "invoice.upcoming" | "invoice.paid" | "invoice.payment_attempt" | "invoice.payment_failed" | "invoice.overdue" | "invoice.voided" | "invoice.marked_uncollectible" | "payment_method.attached" | "payment_method.updated" | "payment_method.detached" | "test_clock.advancing" | "test_clock.ready" | "notification.test" | "seller.updated" | "seller.needs_info" | "seller.approved" | "seller.suspended")[];
             /** @example true */
             isActive?: boolean;
         };
@@ -3474,12 +3474,18 @@ export interface components {
             /** Format: date-time */
             completedAt?: string;
         };
+        CopPseBankDto: {
+            /** @example 1007 */
+            code: string;
+            /** @example Bancolombia */
+            label: string;
+        };
         CopChannelDto: {
             /**
              * @example nequi
              * @enum {string}
              */
-            channel: "breb" | "nequi" | "daviplata";
+            channel: "breb" | "nequi" | "daviplata" | "pse";
             /**
              * @description Buyer-facing name (Spanish).
              * @example Nequi
@@ -3492,6 +3498,16 @@ export interface components {
             needsBuyer: boolean;
             /** @example 20000 */
             minAmountCop: number;
+            /** @description `pse` only: the banks the buyer can pick (send the `code` as `pse.bankCode`). */
+            banks?: components["schemas"]["CopPseBankDto"][];
+            /**
+             * @description `pse` only: the document types accepted.
+             * @example [
+             *       "CC",
+             *       "NIT"
+             *     ]
+             */
+            documentTypes?: ("CC" | "NIT")[];
         };
         CopChannelsDto: {
             channels: components["schemas"]["CopChannelDto"][];
@@ -3507,12 +3523,12 @@ export interface components {
              */
             email?: string;
             /**
-             * @description Colombian mobile number (10 digits starting with 3, with or without +57). Required for Nequi (it receives the push) and Daviplata.
+             * @description Colombian mobile number (10 digits starting with 3, with or without +57). Required for Nequi (it receives the push), Daviplata and PSE.
              * @example 3001234567
              */
             phone?: string;
             /**
-             * @description Required for Nequi and Daviplata. Daviplata accepts CC, CE and TI only.
+             * @description Required for Nequi, Daviplata and PSE. Daviplata accepts CC, CE and TI only; PSE accepts CC and NIT only.
              * @example CC
              * @enum {string}
              */
@@ -3523,6 +3539,13 @@ export interface components {
              */
             documentNumber?: string;
         };
+        CopPseDto: {
+            /**
+             * @description One of the `banks[].code` listed for `pse` by `GET /v1/cop/channels`.
+             * @example 1007
+             */
+            bankCode: string;
+        };
         CreateCopPaymentDto: {
             /**
              * @description Amount in whole Colombian pesos. At least 20,000 (`amount_below_minimum` otherwise).
@@ -3530,11 +3553,11 @@ export interface components {
              */
             amountCop: number;
             /**
-             * @description `breb`: QR code / transfer key the buyer pays from any Colombian bank app. `nequi`: push to the buyer's Nequi app. `daviplata`: SMS code the buyer reads to you.
+             * @description `breb`: QR code / transfer key the buyer pays from any Colombian bank app. `nequi`: push to the buyer's Nequi app. `daviplata`: SMS code the buyer reads to you. `pse`: the buyer pays on their bank's page (`next.type: "redirect"`); offered only when `GET /v1/cop/channels` lists it.
              * @example breb
              * @enum {string}
              */
-            channel: "breb" | "nequi" | "daviplata";
+            channel: "breb" | "nequi" | "daviplata" | "pse";
             /**
              * @description Shown to the buyer.
              * @example Order 1042
@@ -3556,13 +3579,22 @@ export interface components {
             };
             /** @description Required for every channel except `breb`. */
             buyer?: components["schemas"]["CopBuyerDto"];
+            /** @description Required for `pse`: the buyer's bank. */
+            pse?: components["schemas"]["CopPseDto"];
+            /**
+             * @description `pse` only: where the buyer lands after the bank. Coming back is not proof of payment: read the payment or wait for the webhook.
+             * @example https://shop.example.com/orders/1042
+             */
+            returnUrl?: string;
         };
         CopNextActionDto: {
             /**
-             * @description `show_qr`: Bre-B QR / transfer key. `approve_in_app`: the buyer approves the Nequi push. `submit_otp`: send the Daviplata SMS code.
+             * @description `show_qr`: Bre-B QR / transfer key. `approve_in_app`: the buyer approves the Nequi push. `submit_otp`: send the Daviplata SMS code. `redirect`: send the buyer to `url`, their bank's PSE payment page.
              * @enum {string}
              */
-            type: "show_qr" | "approve_in_app" | "submit_otp";
+            type: "show_qr" | "approve_in_app" | "submit_otp" | "redirect";
+            /** @description PSE: the bank's payment page. Returned only when the payment is created. Coming back from it is not proof of payment: read the payment or wait for the webhook. */
+            url?: string;
             /** @description Bre-B: base64 PNG of the payment QR. Returned only when the payment is created. */
             qrPngBase64?: string;
             /** @description Bre-B: transfer key the buyer can enter instead of scanning. */
@@ -3581,7 +3613,7 @@ export interface components {
             /** @enum {string} */
             method: "COP";
             /** @enum {string} */
-            channel: "breb" | "nequi" | "daviplata";
+            channel: "breb" | "nequi" | "daviplata" | "pse";
             /** @example 100000 */
             amountCop: number;
             /**
@@ -3614,6 +3646,13 @@ export interface components {
             completedAt?: string;
             /** @description What the buyer must do next. Returned when the payment is created. */
             next?: components["schemas"]["CopNextActionDto"];
+            /**
+             * @description PSE refunds: `requested` while VEX Pay returns the money to the buyer (the payment reads `completed` until then, `refunded` after).
+             * @example {
+             *       "status": "requested"
+             *     }
+             */
+            refund?: Record<string, never>;
         };
         SubmitCopOtpDto: {
             /**
@@ -3645,6 +3684,480 @@ export interface components {
             pendingPayoutCop: number;
             /** Format: date-time */
             asOf: string;
+        };
+        PayoutMethodResponseDto: {
+            /** Format: uuid */
+            payoutMethodId: string;
+            /** @example 0134 */
+            bankCode: string;
+            /** @description Masked phone destination, e.g. …5555 */
+            destination: string;
+            /** @enum {string} */
+            status: "pending_verification" | "verifying" | "verified" | "rejected";
+            isDefault: boolean;
+            failureCode?: string | null;
+            lockedUntil?: string | null;
+            verifiedAt?: string | null;
+            createdAt?: string;
+        };
+        MerchantResponseDto: {
+            merchantId: string;
+            /** @example acct_3fd84b2d9ad14f74a2d90f2f56984db5 */
+            accountId: string;
+            externalRef: string;
+            /** @example Maria Perez */
+            name?: string;
+            /**
+             * @description Mirrored from the default payout method
+             * @enum {string}
+             */
+            status: "pending_verification" | "verifying" | "verified" | "rejected";
+            /** @description When false, merchant cannot receive new payouts */
+            isActive: boolean;
+            /** @description When true, available balance is auto-paid to the default verified method. */
+            autoPayoutEnabled?: boolean;
+            /**
+             * @description Merchant-specific marketplace commission percent. null = the tenant's default commission applies.
+             * @example 12.5
+             */
+            applicationFeePercent?: number | null;
+            /** @description Default method bank code (compat) */
+            bankCode?: string;
+            /** @description Masked default method phone (compat) */
+            destination?: string;
+            payoutMethods?: components["schemas"]["PayoutMethodResponseDto"][];
+            /**
+             * @description Present when the merchant has no payout methods yet (e.g. created without bankCode/phone)
+             * @example No payout method exists. Add one with POST /v1/merchants/:id/payout-methods before verifying or paying out.
+             */
+            message?: string;
+            failureCode?: string | null;
+            /** @description ISO timestamp; when set and in the future, verification is locked */
+            lockedUntil?: string | null;
+            /** @description ISO timestamp when the merchant was deactivated */
+            deactivatedAt?: string | null;
+            createdAt?: string;
+            verifiedAt?: string | null;
+            /**
+             * @description How the merchant was created.
+             * @enum {string}
+             */
+            ownerType?: "tenant" | "wallet";
+            /** @enum {string|null} */
+            merchantType?: "INDIVIDUAL" | "COMPANY" | null;
+            /** @description Name shown to buyers on the hosted checkout; null = `name`. */
+            displayName?: string | null;
+            /** @description URL of VEX Pay's stored copy of the merchant logo (square PNG); null = no logo. */
+            logoUrl?: string | null;
+            /**
+             * @description Hosted-checkout brand color for this merchant's links (`#RRGGBB`); null = your account's.
+             * @example #0A7A5C
+             */
+            brandColor?: string | null;
+            /** @description VEX Wallet user id (`ownerType = "wallet"`). */
+            walletUserId?: string | null;
+            rifNumber?: string | null;
+            /**
+             * @description VEX Pay-owned compliance lifecycle, independent of payout `status`.
+             * @enum {string}
+             */
+            accountStatus?: "active" | "pending" | "restricted" | "rejected";
+            /** @enum {string} */
+            kybStatus?: "not_required" | "required" | "pending" | "verified" | "rejected";
+            restrictionReason?: string | null;
+            /** Format: date-time */
+            activatedAt?: string | null;
+            /** @description Effective payment capabilities (stored grant AND accountStatus = active). Null for merchants with no capabilities row. */
+            capabilities?: Record<string, never> | null;
+        };
+        MerchantListResponseDto: {
+            items: components["schemas"]["MerchantResponseDto"][];
+            /** @description Pass as cursor on the next request when more pages exist */
+            nextCursor?: string | null;
+        };
+        MerchantAuditEventDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description SCREAMING_SNAKE lifecycle event, e.g. MERCHANT_CREATED | MERCHANT_ACTIVATED | RIF_SUBMITTED | CAPABILITY_ENABLED | MERCHANT_UPDATED | MERCHANT_RESTRICTED.
+             * @example MERCHANT_UPDATED
+             */
+            event: string;
+            /**
+             * @description "wallet:<sub>" | "system" | "platform:<sub>".
+             * @example wallet:usr_123
+             */
+            actor: string;
+            /** @description Event-specific detail, e.g. { fields: ["instagram"] }. */
+            data?: Record<string, never> | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        MerchantAuditEventListDto: {
+            items: components["schemas"]["MerchantAuditEventDto"][];
+        };
+        DeleteMerchantResponseDto: {
+            /** @example true */
+            deleted: boolean;
+            /** Format: uuid */
+            merchantId: string;
+            /** @example usr_7f3a */
+            externalRef: string;
+        };
+        PayoutMethodListResponseDto: {
+            items: components["schemas"]["PayoutMethodResponseDto"][];
+        };
+        VerifyStartResponseDto: {
+            /** @example verifying */
+            status: string;
+            /** @example 2026-07-22T02:30:00Z */
+            expiresAt: string;
+            /** Format: uuid */
+            payoutMethodId?: string;
+            /**
+             * @description Test mode only: the two sandbox micro-deposit amounts to confirm (no money is sent in Test). Never present in live mode.
+             * @example [
+             *       "0.13",
+             *       "0.27"
+             *     ]
+             */
+            testAmounts?: string[];
+        };
+        VerifyConfirmResponseDto: {
+            /** @example verified */
+            status: string;
+            /** Format: uuid */
+            payoutMethodId: string;
+        };
+        MerchantCopBalanceDto: {
+            /**
+             * @description COP sales still in the seller hold.
+             * @example 16002
+             */
+            pendingCop: string;
+            /**
+             * @description COP the seller can pay out.
+             * @example 30000
+             */
+            availableCop: string;
+            /**
+             * @description COP payouts requested and not yet paid.
+             * @example 0
+             */
+            payoutPendingCop: string;
+            /**
+             * @description COP paid out to the seller so far.
+             * @example 0
+             */
+            paidOutCop: string;
+            /**
+             * @description VEX Wallet sellers: COP per US$1 a wallet sweep would use now (display only). Omitted when no fresh rate.
+             * @example 3939.0000
+             */
+            sweepRate?: string;
+        };
+        MerchantBalanceDto: {
+            /** Format: uuid */
+            merchantId: string;
+            /** @example acct_3fd84b2d9ad14f74a2d90f2f56984db5 */
+            accountId: string;
+            /** Format: uuid */
+            tenantId: string;
+            /** @example 100.00 */
+            pendingVes: string;
+            /** @example 250.00 */
+            availableVes: string;
+            /** @example 50.00 */
+            paidOutVes: string;
+            /** @example 350.00 */
+            ledgerNetVes: string;
+            /** @description COP balances from COP sales on seller links. Present only once the seller has COP activity. */
+            cop?: components["schemas"]["MerchantCopBalanceDto"];
+        };
+        CreateMerchantDto: {
+            /** @example usr_7f3a… */
+            externalRef: string;
+            /** @example Maria Perez */
+            name: string;
+            /**
+             * @description V/E+8 or J/G+9
+             * @example V12345678
+             */
+            identification: string;
+            /** @example maria@mail.com */
+            contactEmail: string;
+            /** @example 04141873562 */
+            contactPhone: string;
+            /**
+             * @description Optional 4-digit SIMF bank code for the first Pago Móvil payout method. Provide together with phone, or omit both to create a merchant shell with no payout method.
+             * @example 0134
+             */
+            bankCode?: string;
+            /**
+             * @description Optional 11-digit local Pago Móvil phone for the first payout method. Provide together with bankCode, or omit both.
+             * @example 04145550193
+             */
+            phone?: string;
+            /** @description Pay this merchant's available balance automatically every 15 minutes. Omit it to use your account's `merchantAutoPayoutDefault` (GET /v1/marketplace/settings). Used only when the merchant is created; change it later with PATCH /v1/merchants/{id}. */
+            autoPayoutEnabled?: boolean;
+            /**
+             * @description Negotiated marketplace commission (percent of vesAmount) retained from payments tagged with this merchant when the request sends no applicationFeeVes / applicationFeePercent. Omit it (or send null) to use the tenant's default commission. Used only when the merchant is created; change it later with PATCH /v1/merchants/{id}.
+             * @example 12.5
+             */
+            applicationFeePercent?: number | null;
+            /**
+             * @description Hosted-checkout brand color for this merchant's links, as `#RRGGBB` (stored uppercase). The checkout derives an accessible palette from it for light and dark mode. Omit or send null to use your account's brand color.
+             * @example #0A7A5C
+             */
+            brandColor?: string | null;
+            /**
+             * @description Name buyers see on the hosted checkout for this merchant, 1–60 characters on one line. Omit it (or send null) to show `name`. Change it later with PATCH /v1/merchants/{id}.
+             * @example Pizzería Don Luis
+             */
+            displayName?: string | null;
+            /**
+             * Format: uri
+             * @description Public https URL of the merchant's logo (PNG, JPEG or WebP, up to 2 MB). VEX Pay downloads it once, stores its own square PNG copy and returns that copy's URL as `logoUrl`; the hosted checkout shows it in the seller header. An unreachable URL or a file that is not an image answers 400 and nothing is created.
+             * @example https://cdn.example.com/comercios/42.png
+             */
+            logoUrl?: string | null;
+        };
+        CreatePayoutMethodDto: {
+            /**
+             * @description 4-digit SIMF bank code
+             * @example 0134
+             */
+            bankCode: string;
+            /**
+             * @description 11-digit local Pago Móvil phone
+             * @example 04145550193
+             */
+            phone: string;
+        };
+        ConfirmMerchantVerifyDto: {
+            /**
+             * @description Exact two-decimal VES amount
+             * @example 0.37
+             */
+            amount1: string;
+            /**
+             * @description Exact two-decimal VES amount
+             * @example 0.82
+             */
+            amount2: string;
+        };
+        CreateMerchantTransferDto: {
+            /**
+             * @description Exact two-decimal VES amount to move from platform float → seller pending. Send this or `amountUsd`, not both.
+             * @example 1523.40
+             */
+            amountVes?: string;
+            /**
+             * @description Exact two-decimal USD amount, converted to VES at the official BCV rate at the time of the request (regardless of your account’s Bolívar rate setting). The rate is saved with the transfer and a replay returns it. Send this or `amountVes`, not both.
+             * @example 100.00
+             */
+            amountUsd?: string;
+            /**
+             * @description Idempotency key for this transfer under the merchant.
+             * @example xfer_bid_1042
+             */
+            transferKey: string;
+            /**
+             * Format: uuid
+             * @description Optional funding payment correlation (does not enforce remaining-net).
+             */
+            paymentId?: string;
+        };
+        MerchantTransferSnapshotDto: {
+            /** @example q1-nov-2026-u123 */
+            transferKey: string;
+            /**
+             * @description VES credited to the merchant.
+             * @example 21540.00
+             */
+            amountVes: string;
+            /**
+             * @description USD transfers only: the USD amount requested.
+             * @example 100.00
+             */
+            amountUsd?: string;
+            /**
+             * @description USD transfers only: the BCV rate used.
+             * @example 215.4000
+             */
+            rate?: string;
+            /**
+             * @description USD transfers only: always `bcv`.
+             * @example bcv
+             */
+            rateSource?: string;
+            /**
+             * Format: date-time
+             * @description USD transfers only: when the rate was read.
+             */
+            rateAsOf?: string;
+        };
+        MerchantTransferResponseDto: {
+            /** Format: uuid */
+            merchantId: string;
+            /** @example acct_3fd84b2d9ad14f74a2d90f2f56984db5 */
+            accountId: string;
+            /** Format: uuid */
+            tenantId: string;
+            /** @example 100.00 */
+            pendingVes: string;
+            /** @example 250.00 */
+            availableVes: string;
+            /** @example 50.00 */
+            paidOutVes: string;
+            /** @example 350.00 */
+            ledgerNetVes: string;
+            /** @description COP balances from COP sales on seller links. Present only once the seller has COP activity. */
+            cop?: components["schemas"]["MerchantCopBalanceDto"];
+            /** @description What this transfer credited (the original values on a replay). */
+            transfer: components["schemas"]["MerchantTransferSnapshotDto"];
+        };
+        MerchantMovementDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @example credit
+             * @enum {string}
+             */
+            type: "credit" | "release" | "reversal" | "payout" | "payout_reversal" | "payout_fee" | "payout_fee_reversal" | "adjustment";
+            /**
+             * @description Signed change of the total balance (pending + available). A `release` row is 0.00.
+             * @example 21540.00
+             */
+            amountVes: string;
+            /**
+             * @description `release` rows only: VES moved from pending to available (negative = put back on hold).
+             * @example 21540.00
+             */
+            releasedVes?: string;
+            /** @example Credit */
+            description: string;
+            /**
+             * @description `credit` rows: the transferKey you sent.
+             * @example q1-nov-u1
+             */
+            transferKey?: string;
+            /** Format: uuid */
+            paymentId?: string | null;
+            /**
+             * @description `credit` rows of a multi-merchant split payment: the share `reference` sent with the payment.
+             * @example order-1042/provider-a
+             */
+            splitReference?: string;
+            /** Format: uuid */
+            payoutId?: string | null;
+            /**
+             * Format: date-time
+             * @description `credit` rows: when the credit becomes withdrawable.
+             */
+            availableAt?: string | null;
+            /**
+             * @description Credits sent with `amountUsd`: the USD amount.
+             * @example 100.00
+             */
+            amountUsd?: string;
+            /**
+             * @description Credits sent with `amountUsd`: the rate used.
+             * @example 215.4000
+             */
+            rate?: string;
+            /** @example bcv */
+            rateSource?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        MerchantMovementListDto: {
+            items: components["schemas"]["MerchantMovementDto"][];
+            /** @description Pass as `cursor` for the next (older) page; null on the last page. */
+            nextCursor: string | null;
+        };
+        MerchantStatementDto: {
+            /** Format: uuid */
+            merchantId: string;
+            /** @example 2026-11 */
+            month: string;
+            /**
+             * Format: date-time
+             * @description Month start, America/Caracas.
+             * @example 2026-11-01T04:00:00.000Z
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Month end (exclusive), America/Caracas.
+             * @example 2026-12-01T04:00:00.000Z
+             */
+            to: string;
+            /** @example 0.00 */
+            openingVes: string;
+            /**
+             * @description openingVes + Σ movements[].amountVes.
+             * @example 21800.00
+             */
+            closingVes: string;
+            /** @description Oldest first. */
+            movements: components["schemas"]["MerchantMovementDto"][];
+        };
+        UpdateMerchantDto: {
+            /** @description Soft off-switch for payouts. false = deactivated (history kept). */
+            isActive?: boolean;
+            /** @description When true, a cron job automatically pays available seller balance to the default verified Pago Móvil method. */
+            autoPayoutEnabled?: boolean;
+            /**
+             * @description Negotiated marketplace commission (percent of vesAmount) retained from payments tagged with this merchant when the request sends no applicationFeeVes / applicationFeePercent. null clears the override so the tenant's default commission applies.
+             * @example 12.5
+             */
+            applicationFeePercent?: number | null;
+            /**
+             * @description Hosted-checkout brand color for this merchant's links, as `#RRGGBB` (stored uppercase). The checkout derives an accessible palette from it for light and dark mode. Omit or send null to use your account's brand color. null clears it.
+             * @example #0A7A5C
+             */
+            brandColor?: string | null;
+            /**
+             * @description Name buyers see on the hosted checkout, 1–60 characters on one line. null clears it so `name` shows again. `name` itself is the name given at creation and cannot be changed.
+             * @example Pizzería Don Luis
+             */
+            displayName?: string | null;
+            /**
+             * Format: uri
+             * @description Public https URL of the merchant's logo (PNG, JPEG or WebP, up to 2 MB). VEX Pay downloads it once and stores its own square PNG copy (returned as `logoUrl`). null removes the logo. An unreachable URL or a file that is not an image answers 400 and the current logo is kept.
+             * @example https://cdn.example.com/comercios/42.png
+             */
+            logoUrl?: string | null;
+        };
+        MarketplaceSettingsDto: {
+            /**
+             * @description When true, merchants you create without `autoPayoutEnabled` start with auto-payout on. Existing merchants keep their setting.
+             * @example true
+             */
+            merchantAutoPayoutDefault: boolean;
+            /**
+             * @description Smallest available balance, in USD at the BCV rate, that an automatic merchant payout sends. null = no minimum (any balance of Bs 1 or more).
+             * @example 10.00
+             */
+            merchantAutoPayoutMinUsd?: string | null;
+        };
+        UpdateMarketplaceSettingsDto: {
+            /** @example true */
+            merchantAutoPayoutDefault?: boolean;
+            /**
+             * @description USD with at most two decimals (string or number), 0–100000. null or 0 clears the minimum.
+             * @example 10.00
+             */
+            merchantAutoPayoutMinUsd?: string | null;
+        };
+        NotificationTestResponseDto: {
+            /** @example true */
+            sent: boolean;
+            /** @example notification.test */
+            event: string;
+            /** Format: uuid */
+            tenantId: string;
         };
         CurrencyFlagsDto: {
             VES: boolean;
@@ -4445,491 +4958,22 @@ export interface components {
             /** @description Pass as `cursor` for the next page. Null on the last page. */
             nextCursor: string | null;
         };
-        PayoutMethodResponseDto: {
-            /** Format: uuid */
-            payoutMethodId: string;
-            /** @example 0134 */
-            bankCode: string;
-            /** @description Masked phone destination, e.g. …5555 */
-            destination: string;
-            /** @enum {string} */
-            status: "pending_verification" | "verifying" | "verified" | "rejected";
-            isDefault: boolean;
-            failureCode?: string | null;
-            lockedUntil?: string | null;
-            verifiedAt?: string | null;
-            createdAt?: string;
-        };
-        MerchantResponseDto: {
-            merchantId: string;
-            /** @example acct_3fd84b2d9ad14f74a2d90f2f56984db5 */
-            accountId: string;
-            externalRef: string;
-            /** @example Maria Perez */
-            name?: string;
-            /**
-             * @description Mirrored from the default payout method
-             * @enum {string}
-             */
-            status: "pending_verification" | "verifying" | "verified" | "rejected";
-            /** @description When false, merchant cannot receive new payouts */
-            isActive: boolean;
-            /** @description When true, available balance is auto-paid to the default verified method. */
-            autoPayoutEnabled?: boolean;
-            /**
-             * @description Merchant-specific marketplace commission percent. null = the tenant's default commission applies.
-             * @example 12.5
-             */
-            applicationFeePercent?: number | null;
-            /** @description Default method bank code (compat) */
-            bankCode?: string;
-            /** @description Masked default method phone (compat) */
-            destination?: string;
-            payoutMethods?: components["schemas"]["PayoutMethodResponseDto"][];
-            /**
-             * @description Present when the merchant has no payout methods yet (e.g. created without bankCode/phone)
-             * @example No payout method exists. Add one with POST /v1/merchants/:id/payout-methods before verifying or paying out.
-             */
-            message?: string;
-            failureCode?: string | null;
-            /** @description ISO timestamp; when set and in the future, verification is locked */
-            lockedUntil?: string | null;
-            /** @description ISO timestamp when the merchant was deactivated */
-            deactivatedAt?: string | null;
-            createdAt?: string;
-            verifiedAt?: string | null;
-            /**
-             * @description How the merchant was created.
-             * @enum {string}
-             */
-            ownerType?: "tenant" | "wallet";
-            /** @enum {string|null} */
-            merchantType?: "INDIVIDUAL" | "COMPANY" | null;
-            /** @description Name shown to buyers on the hosted checkout; null = `name`. */
-            displayName?: string | null;
-            /** @description URL of VEX Pay's stored copy of the merchant logo (square PNG); null = no logo. */
-            logoUrl?: string | null;
-            /**
-             * @description Hosted-checkout brand color for this merchant's links (`#RRGGBB`); null = your account's.
-             * @example #0A7A5C
-             */
-            brandColor?: string | null;
-            /** @description VEX Wallet user id (`ownerType = "wallet"`). */
-            walletUserId?: string | null;
-            rifNumber?: string | null;
-            /**
-             * @description VEX Pay-owned compliance lifecycle, independent of payout `status`.
-             * @enum {string}
-             */
-            accountStatus?: "active" | "pending" | "restricted" | "rejected";
-            /** @enum {string} */
-            kybStatus?: "not_required" | "required" | "pending" | "verified" | "rejected";
-            restrictionReason?: string | null;
-            /** Format: date-time */
-            activatedAt?: string | null;
-            /** @description Effective payment capabilities (stored grant AND accountStatus = active). Null for merchants with no capabilities row. */
-            capabilities?: Record<string, never> | null;
-        };
-        MerchantListResponseDto: {
-            items: components["schemas"]["MerchantResponseDto"][];
-            /** @description Pass as cursor on the next request when more pages exist */
-            nextCursor?: string | null;
-        };
-        MerchantAuditEventDto: {
-            /** Format: uuid */
-            id: string;
-            /**
-             * @description SCREAMING_SNAKE lifecycle event, e.g. MERCHANT_CREATED | MERCHANT_ACTIVATED | RIF_SUBMITTED | CAPABILITY_ENABLED | MERCHANT_UPDATED | MERCHANT_RESTRICTED.
-             * @example MERCHANT_UPDATED
-             */
-            event: string;
-            /**
-             * @description "wallet:<sub>" | "system" | "platform:<sub>".
-             * @example wallet:usr_123
-             */
-            actor: string;
-            /** @description Event-specific detail, e.g. { fields: ["instagram"] }. */
-            data?: Record<string, never> | null;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        MerchantAuditEventListDto: {
-            items: components["schemas"]["MerchantAuditEventDto"][];
-        };
-        DeleteMerchantResponseDto: {
-            /** @example true */
-            deleted: boolean;
-            /** Format: uuid */
-            merchantId: string;
-            /** @example usr_7f3a */
-            externalRef: string;
-        };
-        PayoutMethodListResponseDto: {
-            items: components["schemas"]["PayoutMethodResponseDto"][];
-        };
-        VerifyStartResponseDto: {
-            /** @example verifying */
-            status: string;
-            /** @example 2026-07-22T02:30:00Z */
-            expiresAt: string;
-            /** Format: uuid */
-            payoutMethodId?: string;
-            /**
-             * @description Test mode only: the two sandbox micro-deposit amounts to confirm (no money is sent in Test). Never present in live mode.
-             * @example [
-             *       "0.13",
-             *       "0.27"
-             *     ]
-             */
-            testAmounts?: string[];
-        };
-        VerifyConfirmResponseDto: {
-            /** @example verified */
-            status: string;
-            /** Format: uuid */
-            payoutMethodId: string;
-        };
-        MerchantCopBalanceDto: {
-            /**
-             * @description COP sales still in the seller hold.
-             * @example 16002
-             */
-            pendingCop: string;
-            /**
-             * @description COP the seller can pay out.
-             * @example 30000
-             */
-            availableCop: string;
-            /**
-             * @description COP payouts requested and not yet paid.
-             * @example 0
-             */
-            payoutPendingCop: string;
-            /**
-             * @description COP paid out to the seller so far.
-             * @example 0
-             */
-            paidOutCop: string;
-            /**
-             * @description VEX Wallet sellers: COP per US$1 a wallet sweep would use now (display only). Omitted when no fresh rate.
-             * @example 3939.0000
-             */
-            sweepRate?: string;
-        };
-        MerchantBalanceDto: {
-            /** Format: uuid */
-            merchantId: string;
-            /** @example acct_3fd84b2d9ad14f74a2d90f2f56984db5 */
-            accountId: string;
-            /** Format: uuid */
-            tenantId: string;
-            /** @example 100.00 */
-            pendingVes: string;
-            /** @example 250.00 */
-            availableVes: string;
-            /** @example 50.00 */
-            paidOutVes: string;
-            /** @example 350.00 */
-            ledgerNetVes: string;
-            /** @description COP balances from COP sales on seller links. Present only once the seller has COP activity. */
-            cop?: components["schemas"]["MerchantCopBalanceDto"];
-        };
-        CreateMerchantDto: {
-            /** @example usr_7f3a… */
-            externalRef: string;
-            /** @example Maria Perez */
-            name: string;
-            /**
-             * @description V/E+8 or J/G+9
-             * @example V12345678
-             */
-            identification: string;
-            /** @example maria@mail.com */
-            contactEmail: string;
-            /** @example 04141873562 */
-            contactPhone: string;
-            /**
-             * @description Optional 4-digit SIMF bank code for the first Pago Móvil payout method. Provide together with phone, or omit both to create a merchant shell with no payout method.
-             * @example 0134
-             */
-            bankCode?: string;
-            /**
-             * @description Optional 11-digit local Pago Móvil phone for the first payout method. Provide together with bankCode, or omit both.
-             * @example 04145550193
-             */
-            phone?: string;
-            /** @description Pay this merchant's available balance automatically every 15 minutes. Omit it to use your account's `merchantAutoPayoutDefault` (GET /v1/marketplace/settings). Used only when the merchant is created; change it later with PATCH /v1/merchants/{id}. */
-            autoPayoutEnabled?: boolean;
-            /**
-             * @description Negotiated marketplace commission (percent of vesAmount) retained from payments tagged with this merchant when the request sends no applicationFeeVes / applicationFeePercent. Omit it (or send null) to use the tenant's default commission. Used only when the merchant is created; change it later with PATCH /v1/merchants/{id}.
-             * @example 12.5
-             */
-            applicationFeePercent?: number | null;
-            /**
-             * @description Hosted-checkout brand color for this merchant's links, as `#RRGGBB` (stored uppercase). The checkout derives an accessible palette from it for light and dark mode. Omit or send null to use your account's brand color.
-             * @example #0A7A5C
-             */
-            brandColor?: string | null;
-            /**
-             * @description Name buyers see on the hosted checkout for this merchant, 1–60 characters on one line. Omit it (or send null) to show `name`. Change it later with PATCH /v1/merchants/{id}.
-             * @example Pizzería Don Luis
-             */
-            displayName?: string | null;
-            /**
-             * Format: uri
-             * @description Public https URL of the merchant's logo (PNG, JPEG or WebP, up to 2 MB). VEX Pay downloads it once, stores its own square PNG copy and returns that copy's URL as `logoUrl`; the hosted checkout shows it in the seller header. An unreachable URL or a file that is not an image answers 400 and nothing is created.
-             * @example https://cdn.example.com/comercios/42.png
-             */
-            logoUrl?: string | null;
-        };
-        CreatePayoutMethodDto: {
-            /**
-             * @description 4-digit SIMF bank code
-             * @example 0134
-             */
-            bankCode: string;
-            /**
-             * @description 11-digit local Pago Móvil phone
-             * @example 04145550193
-             */
-            phone: string;
-        };
-        ConfirmMerchantVerifyDto: {
-            /**
-             * @description Exact two-decimal VES amount
-             * @example 0.37
-             */
-            amount1: string;
-            /**
-             * @description Exact two-decimal VES amount
-             * @example 0.82
-             */
-            amount2: string;
-        };
-        CreateMerchantTransferDto: {
-            /**
-             * @description Exact two-decimal VES amount to move from platform float → seller pending. Send this or `amountUsd`, not both.
-             * @example 1523.40
-             */
-            amountVes?: string;
-            /**
-             * @description Exact two-decimal USD amount, converted to VES at the official BCV rate at the time of the request (regardless of your account’s Bolívar rate setting). The rate is saved with the transfer and a replay returns it. Send this or `amountVes`, not both.
-             * @example 100.00
-             */
-            amountUsd?: string;
-            /**
-             * @description Idempotency key for this transfer under the merchant.
-             * @example xfer_bid_1042
-             */
-            transferKey: string;
-            /**
-             * Format: uuid
-             * @description Optional funding payment correlation (does not enforce remaining-net).
-             */
-            paymentId?: string;
-        };
-        MerchantTransferSnapshotDto: {
-            /** @example q1-nov-2026-u123 */
-            transferKey: string;
-            /**
-             * @description VES credited to the merchant.
-             * @example 21540.00
-             */
-            amountVes: string;
-            /**
-             * @description USD transfers only: the USD amount requested.
-             * @example 100.00
-             */
-            amountUsd?: string;
-            /**
-             * @description USD transfers only: the BCV rate used.
-             * @example 215.4000
-             */
-            rate?: string;
-            /**
-             * @description USD transfers only: always `bcv`.
-             * @example bcv
-             */
-            rateSource?: string;
-            /**
-             * Format: date-time
-             * @description USD transfers only: when the rate was read.
-             */
-            rateAsOf?: string;
-        };
-        MerchantTransferResponseDto: {
-            /** Format: uuid */
-            merchantId: string;
-            /** @example acct_3fd84b2d9ad14f74a2d90f2f56984db5 */
-            accountId: string;
-            /** Format: uuid */
-            tenantId: string;
-            /** @example 100.00 */
-            pendingVes: string;
-            /** @example 250.00 */
-            availableVes: string;
-            /** @example 50.00 */
-            paidOutVes: string;
-            /** @example 350.00 */
-            ledgerNetVes: string;
-            /** @description COP balances from COP sales on seller links. Present only once the seller has COP activity. */
-            cop?: components["schemas"]["MerchantCopBalanceDto"];
-            /** @description What this transfer credited (the original values on a replay). */
-            transfer: components["schemas"]["MerchantTransferSnapshotDto"];
-        };
-        MerchantMovementDto: {
-            /** Format: uuid */
-            id: string;
-            /**
-             * @example credit
-             * @enum {string}
-             */
-            type: "credit" | "release" | "reversal" | "payout" | "payout_reversal" | "payout_fee" | "payout_fee_reversal" | "adjustment";
-            /**
-             * @description Signed change of the total balance (pending + available). A `release` row is 0.00.
-             * @example 21540.00
-             */
-            amountVes: string;
-            /**
-             * @description `release` rows only: VES moved from pending to available (negative = put back on hold).
-             * @example 21540.00
-             */
-            releasedVes?: string;
-            /** @example Credit */
-            description: string;
-            /**
-             * @description `credit` rows: the transferKey you sent.
-             * @example q1-nov-u1
-             */
-            transferKey?: string;
-            /** Format: uuid */
-            paymentId?: string | null;
-            /**
-             * @description `credit` rows of a multi-merchant split payment: the share `reference` sent with the payment.
-             * @example order-1042/provider-a
-             */
-            splitReference?: string;
-            /** Format: uuid */
-            payoutId?: string | null;
-            /**
-             * Format: date-time
-             * @description `credit` rows: when the credit becomes withdrawable.
-             */
-            availableAt?: string | null;
-            /**
-             * @description Credits sent with `amountUsd`: the USD amount.
-             * @example 100.00
-             */
-            amountUsd?: string;
-            /**
-             * @description Credits sent with `amountUsd`: the rate used.
-             * @example 215.4000
-             */
-            rate?: string;
-            /** @example bcv */
-            rateSource?: string;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        MerchantMovementListDto: {
-            items: components["schemas"]["MerchantMovementDto"][];
-            /** @description Pass as `cursor` for the next (older) page; null on the last page. */
-            nextCursor: string | null;
-        };
-        MerchantStatementDto: {
-            /** Format: uuid */
-            merchantId: string;
-            /** @example 2026-11 */
-            month: string;
-            /**
-             * Format: date-time
-             * @description Month start, America/Caracas.
-             * @example 2026-11-01T04:00:00.000Z
-             */
-            from: string;
-            /**
-             * Format: date-time
-             * @description Month end (exclusive), America/Caracas.
-             * @example 2026-12-01T04:00:00.000Z
-             */
-            to: string;
-            /** @example 0.00 */
-            openingVes: string;
-            /**
-             * @description openingVes + Σ movements[].amountVes.
-             * @example 21800.00
-             */
-            closingVes: string;
-            /** @description Oldest first. */
-            movements: components["schemas"]["MerchantMovementDto"][];
-        };
-        UpdateMerchantDto: {
-            /** @description Soft off-switch for payouts. false = deactivated (history kept). */
-            isActive?: boolean;
-            /** @description When true, a cron job automatically pays available seller balance to the default verified Pago Móvil method. */
-            autoPayoutEnabled?: boolean;
-            /**
-             * @description Negotiated marketplace commission (percent of vesAmount) retained from payments tagged with this merchant when the request sends no applicationFeeVes / applicationFeePercent. null clears the override so the tenant's default commission applies.
-             * @example 12.5
-             */
-            applicationFeePercent?: number | null;
-            /**
-             * @description Hosted-checkout brand color for this merchant's links, as `#RRGGBB` (stored uppercase). The checkout derives an accessible palette from it for light and dark mode. Omit or send null to use your account's brand color. null clears it.
-             * @example #0A7A5C
-             */
-            brandColor?: string | null;
-            /**
-             * @description Name buyers see on the hosted checkout, 1–60 characters on one line. null clears it so `name` shows again. `name` itself is the name given at creation and cannot be changed.
-             * @example Pizzería Don Luis
-             */
-            displayName?: string | null;
-            /**
-             * Format: uri
-             * @description Public https URL of the merchant's logo (PNG, JPEG or WebP, up to 2 MB). VEX Pay downloads it once and stores its own square PNG copy (returned as `logoUrl`). null removes the logo. An unreachable URL or a file that is not an image answers 400 and the current logo is kept.
-             * @example https://cdn.example.com/comercios/42.png
-             */
-            logoUrl?: string | null;
-        };
-        MarketplaceSettingsDto: {
-            /**
-             * @description When true, merchants you create without `autoPayoutEnabled` start with auto-payout on. Existing merchants keep their setting.
-             * @example true
-             */
-            merchantAutoPayoutDefault: boolean;
-            /**
-             * @description Smallest available balance, in USD at the BCV rate, that an automatic merchant payout sends. null = no minimum (any balance of Bs 1 or more).
-             * @example 10.00
-             */
-            merchantAutoPayoutMinUsd?: string | null;
-        };
-        UpdateMarketplaceSettingsDto: {
-            /** @example true */
-            merchantAutoPayoutDefault?: boolean;
-            /**
-             * @description USD with at most two decimals (string or number), 0–100000. null or 0 clears the minimum.
-             * @example 10.00
-             */
-            merchantAutoPayoutMinUsd?: string | null;
-        };
-        NotificationTestResponseDto: {
-            /** @example true */
-            sent: boolean;
-            /** @example notification.test */
-            event: string;
-            /** Format: uuid */
-            tenantId: string;
-        };
         CreateCheckoutSessionDto: {
             /**
-             * @description USD amount, up to 2 decimals. Send exactly one of `amountUsd` or `amountVes`.
+             * @description USD amount, up to 2 decimals. Send exactly one of `amountUsd`, `amountVes` or `amountCop`.
              * @example 25
              */
             amountUsd?: number;
             /**
-             * @description Exact bolívar amount, up to 2 decimals: Pago Móvil, Débito Inmediato and card charge exactly this, whatever the rate. `amountUsd` is then derived at your Bolívar rate. Send exactly one of `amountUsd` or `amountVes`; `cop` is not offered.
+             * @description Exact bolívar amount, up to 2 decimals: Pago Móvil, Débito Inmediato and card charge exactly this, whatever the rate. `amountUsd` is then derived at your Bolívar rate. Send exactly one of `amountUsd`, `amountVes` or `amountCop`; `cop` is not offered.
              * @example 2000
              */
             amountVes?: number;
+            /**
+             * @description Exact Colombian peso amount, whole pesos: Bre-B, Nequi and Daviplata charge exactly this, whatever the rate. Only `cop` is offered (it needs the COP method on your account), and `merchantId` is not accepted. `amountUsd` is then derived at your COP rate. Send exactly one of `amountUsd`, `amountVes` or `amountCop`.
+             * @example 100000
+             */
+            amountCop?: number;
             /**
              * @description Buyer-facing label on the checkout.
              * @example Pedido #1042
@@ -5030,6 +5074,11 @@ export interface components {
              * @example 2000.00
              */
             amountVes?: string | null;
+            /**
+             * @description Exact peso amount charged, for a session created with `amountCop`; null otherwise.
+             * @example 100000
+             */
+            amountCop: string | null;
             description?: string | null;
             reference?: string | null;
             metadata: {
@@ -5215,104 +5264,6 @@ export interface components {
             maxQuantity?: number | null;
             redirectUrl?: string | null;
         };
-        CreateTopupDto: {
-            /**
-             * @description Bs to load, two decimals, above 0.
-             * @example 100000.00
-             */
-            amountVes: string;
-            /**
-             * @description Phone the Pago Móvil is sent from (Venezuelan mobile, 04XXXXXXXXX).
-             * @example 04121873562
-             */
-            payerPhone: string;
-            /**
-             * @description Cédula or RIF of the payer.
-             * @example V12345678
-             */
-            payerCedula: string;
-            /**
-             * @description Where the money comes from (10–500 characters). Visible to VEX Pay ops.
-             * @example Ingresos de publicidad, quincena 2
-             */
-            sourceNote: string;
-        };
-        TopupReceiverDto: {
-            /**
-             * @description Bank code to pick in your bank app. The bank name is not shown.
-             * @example 0169
-             */
-            bankCode: string;
-            /** @example 04142093715 */
-            phone: string;
-            /** @example J-000000000 */
-            identification: string;
-        };
-        TopupDto: {
-            id: string;
-            /** @enum {string} */
-            status: "pending" | "completed" | "expired" | "failed" | "reversed";
-            /** @example 100000.00 */
-            amountVes: string;
-            /**
-             * @description USD at the BCV rate snapshotted at creation.
-             * @example 500.00
-             */
-            amountUsd: string;
-            /** @example 200.0000 */
-            bcvRate: string;
-            /** @example 3.5000 */
-            feePercent: string;
-            /** @example 0.25 */
-            feeFixedUsd: string;
-            /**
-             * @description Charged when the top-up completes.
-             * @example 3550.00
-             */
-            feeVes?: string;
-            /**
-             * @description Credited to your balance (amount − fee).
-             * @example 96450.00
-             */
-            creditedVes?: string;
-            sourceNote: string;
-            payerPhone: string;
-            bankReference?: string;
-            expiresAt: string;
-            completedAt?: string;
-            /** @description When the credit becomes available on its own (null = available). */
-            availableAt?: string;
-            /**
-             * @description Part of this top-up still held.
-             * @example 96450.00
-             */
-            heldVes: string;
-            /**
-             * @description Instant availability fee percent.
-             * @example 1.5000
-             */
-            instantFeePercent: string;
-            /**
-             * @description Fee to release heldVes now.
-             * @example 1446.75
-             */
-            instantFeeVes: string;
-            /** @description When the held part was released early with the instant fee. */
-            instantReleasedAt?: string;
-            /** @description Where to send the Pago Móvil (pending only). */
-            receiver?: components["schemas"]["TopupReceiverDto"];
-            test: boolean;
-            createdAt: string;
-        };
-        TopupListDto: {
-            data: components["schemas"]["TopupDto"][];
-            /** @example 3000.00 */
-            monthlyCapUsd: string | null;
-            /** @example 500.00 */
-            monthUsedUsd: string;
-            /** @example 2500.00 */
-            monthRemainingUsd: string;
-        };
         CreateCustomerDto: {
             /** @example Ana Pérez */
             name?: string | null;
@@ -5333,6 +5284,11 @@ export interface components {
              * @example 0102
              */
             bankCode?: string | null;
+            /**
+             * @description Your own label for the customer (an apartment, a student, a contract). Unique among your customers, ignoring case and surrounding spaces.
+             * @example Apto 4-B
+             */
+            reference?: string | null;
             /** @description ≤ 20 string key/value pairs. */
             metadata?: {
                 [key: string]: string;
@@ -5355,6 +5311,8 @@ export interface components {
             phone: string | null;
             idNumber: string | null;
             bankCode: string | null;
+            /** @description Your own label for the customer, e.g. an apartment. */
+            reference: string | null;
             metadata: {
                 [key: string]: string;
             };
@@ -5387,6 +5345,11 @@ export interface components {
              * @example 0102
              */
             bankCode?: string | null;
+            /**
+             * @description Your own label for the customer (an apartment, a student, a contract). Unique among your customers, ignoring case and surrounding spaces.
+             * @example Apto 4-B
+             */
+            reference?: string | null;
             /** @description ≤ 20 string key/value pairs. */
             metadata?: {
                 [key: string]: string;
@@ -5554,7 +5517,12 @@ export interface components {
             /** @enum {string} */
             status: "open" | "paid" | "void" | "uncollectible";
             customer: string;
-            subscription: string;
+            /** @description Null for a collection invoice. */
+            subscription: string | null;
+            /** @description Cobros collection (col_…); null for a subscription invoice. */
+            collection: string | null;
+            /** @description Collection invoices: the collection title. */
+            description: string | null;
             /** @enum {string} */
             collectionMethod: "send_invoice" | "charge_automatically";
             /** @example 10.00 */
@@ -5563,12 +5531,14 @@ export interface components {
             amountPaidUsd: string;
             /** @example USD */
             currency: string;
-            periodStart: string;
-            periodEnd: string;
-            /** @description Invoices are due when issued. */
+            /** @description Null for a collection invoice. */
+            periodStart: string | null;
+            /** @description Null for a collection invoice. */
+            periodEnd: string | null;
+            /** @description Subscription invoices are due when issued; collection invoices at 23:59 Caracas time on the due date. */
             dueDate: string;
-            /** @description Daily collection attempts for this invoice. */
-            attemptsTotal: number;
+            /** @description Daily collection attempts; null for a collection invoice. */
+            attemptsTotal: number | null;
             attemptCount: number;
             nextPaymentAttempt: string | null;
             paidAt: string | null;
@@ -5678,6 +5648,104 @@ export interface components {
              * @example 2026-01-05T00:00:00.000Z
              */
             frozenTime: string;
+        };
+        CreateTopupDto: {
+            /**
+             * @description Bs to load, two decimals, above 0.
+             * @example 100000.00
+             */
+            amountVes: string;
+            /**
+             * @description Phone the Pago Móvil is sent from (Venezuelan mobile, 04XXXXXXXXX).
+             * @example 04121873562
+             */
+            payerPhone: string;
+            /**
+             * @description Cédula or RIF of the payer.
+             * @example V12345678
+             */
+            payerCedula: string;
+            /**
+             * @description Where the money comes from (10–500 characters). Visible to VEX Pay ops.
+             * @example Ingresos de publicidad, quincena 2
+             */
+            sourceNote: string;
+        };
+        TopupReceiverDto: {
+            /**
+             * @description Bank code to pick in your bank app. The bank name is not shown.
+             * @example 0169
+             */
+            bankCode: string;
+            /** @example 04142093715 */
+            phone: string;
+            /** @example J-000000000 */
+            identification: string;
+        };
+        TopupDto: {
+            id: string;
+            /** @enum {string} */
+            status: "pending" | "completed" | "expired" | "failed" | "reversed";
+            /** @example 100000.00 */
+            amountVes: string;
+            /**
+             * @description USD at the BCV rate snapshotted at creation.
+             * @example 500.00
+             */
+            amountUsd: string;
+            /** @example 200.0000 */
+            bcvRate: string;
+            /** @example 3.5000 */
+            feePercent: string;
+            /** @example 0.25 */
+            feeFixedUsd: string;
+            /**
+             * @description Charged when the top-up completes.
+             * @example 3550.00
+             */
+            feeVes?: string;
+            /**
+             * @description Credited to your balance (amount − fee).
+             * @example 96450.00
+             */
+            creditedVes?: string;
+            sourceNote: string;
+            payerPhone: string;
+            bankReference?: string;
+            expiresAt: string;
+            completedAt?: string;
+            /** @description When the credit becomes available on its own (null = available). */
+            availableAt?: string;
+            /**
+             * @description Part of this top-up still held.
+             * @example 96450.00
+             */
+            heldVes: string;
+            /**
+             * @description Instant availability fee percent.
+             * @example 1.5000
+             */
+            instantFeePercent: string;
+            /**
+             * @description Fee to release heldVes now.
+             * @example 1446.75
+             */
+            instantFeeVes: string;
+            /** @description When the held part was released early with the instant fee. */
+            instantReleasedAt?: string;
+            /** @description Where to send the Pago Móvil (pending only). */
+            receiver?: components["schemas"]["TopupReceiverDto"];
+            test: boolean;
+            createdAt: string;
+        };
+        TopupListDto: {
+            data: components["schemas"]["TopupDto"][];
+            /** @example 3000.00 */
+            monthlyCapUsd: string | null;
+            /** @example 500.00 */
+            monthUsedUsd: string;
+            /** @example 2500.00 */
+            monthRemainingUsd: string;
         };
     };
     responses: never;
@@ -9544,6 +9612,15 @@ export interface operations {
                     "application/json": components["schemas"]["CopPaymentDto"];
                 };
             };
+            /** @description PSE: refund requested (`refund.status: "requested"`). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopPaymentDto"];
+                };
+            };
             /** @description Missing, invalid, or inactive tenant API key. */
             401: {
                 headers: {
@@ -9642,1809 +9719,6 @@ export interface operations {
             };
             /** @description `method_not_allowed` — COP is not enabled for this account. */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    ConversionSettings_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionSettingsDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    ConversionSettings_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateConversionSettingsDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionSettingsDto"];
-                };
-            };
-            /** @description `invalid_data` — unknown field or percent outside 0–100. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `conversions_not_enabled` — COP conversions are not allowed for this account. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Conversions_createQuote: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateConversionQuoteDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionQuoteDto"];
-                };
-            };
-            /** @description `invalid_amount` — send exactly one positive amount. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `conversions_not_enabled`. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `amount_below_minimum` or `insufficient_balance`. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `rate_unavailable` — no current market rate; retry shortly. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Conversions_list: {
-        parameters: {
-            query?: {
-                status?: "PENDING" | "COMPLETED" | "CANCELED";
-                cursor?: string;
-                limit?: number;
-                sourceCurrency?: "VES" | "COP";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionListDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Conversions_create: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateConversionDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `conversions_not_enabled` or `live_mode_not_activated`. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Unknown quote. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `quote_used`. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `quote_expired` — request a new quote. */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `insufficient_balance` or `daily_limit_exceeded`. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Conversions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Conversions_cancel: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversionDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `conversion_not_cancelable` — already completed or canceled. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_getBanks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BankResponseDto"][];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_getQuote: {
-        parameters: {
-            query: {
-                /** @description Positive USD amount to convert. Must be a finite number greater than zero. */
-                usdAmount: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description rate/vesAmount are authoritative for settlement; bcvRate is the official rate; medianRate/medianVesAmount are for display. sources includes per-source rates or errors. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QuoteResponseDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_requestC2p: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["C2pRequestDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["C2pIntentResponseDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_executeC2p: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["C2pPaymentDto"];
-            };
-        };
-        responses: {
-            /** @description Payment receipt (status PENDING or COMPLETED). */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentReceiptDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description The supplied intent does not exist or is no longer pending. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description The provider rejected the charge. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_executeVpos: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VposPaymentDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentReceiptDto"];
-                };
-            };
-            /** @description Invalid body, or a VPOS test card sent with a Live key (test_card_in_live_mode). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description The provider rejected the charge. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Carding defense tripped: 3 distinct cards already failed for this payer in the last 30 minutes. Not a rate limit: do not retry. A 429 with `error: rate_limited` is a rate limit instead: Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_listPaymentMethods: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentMethodsResponseDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_getPagoMovilReceivingAccount: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PagoMovilReceivingAccountDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_verifyPagoMovil: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PagoMovilVerifyDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentReceiptDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_listPayments: {
-        parameters: {
-            query?: {
-                /** @description One or more of PENDING, COMPLETED, FAILED, CANCELED, REVERSED, comma separated. */
-                status?: string;
-                /** @description One or more of C2P, VPOS, PAGO_MOVIL, DEBITO_INMEDIATO, comma separated. */
-                method?: string;
-                /** @description Only payments credited to this merchant. */
-                merchantId?: string;
-                /** @description Exact match. */
-                externalRef?: string;
-                /** @description Created at or after. ISO 8601; a date without a time is the start of that day in America/Caracas. */
-                createdFrom?: string;
-                /** @description Created at or before. ISO 8601; a date without a time is the end of that day in America/Caracas. */
-                createdTo?: string;
-                /** @description `nextCursor` from the previous page. */
-                cursor?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentListDto"];
-                };
-            };
-            /** @description invalid_data */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_exportPayments: {
-        parameters: {
-            query?: {
-                /** @description One or more of PENDING, COMPLETED, FAILED, CANCELED, REVERSED, comma separated. */
-                status?: string;
-                /** @description One or more of C2P, VPOS, PAGO_MOVIL, DEBITO_INMEDIATO, comma separated. */
-                method?: string;
-                /** @description Only payments credited to this merchant. */
-                merchantId?: string;
-                /** @description Exact match. */
-                externalRef?: string;
-                /** @description Created at or after. ISO 8601; a date without a time is the start of that day in America/Caracas. */
-                createdFrom?: string;
-                /** @description Created at or before. ISO 8601; a date without a time is the end of that day in America/Caracas. */
-                createdTo?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description CSV with columns id, createdAt, completedAt, status, method, usdAmount, vesAmount, rate, rateSource, feeUsd, feeVes, netVes, externalRef, merchantId, bankReference, payerIdLast4. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/csv": string;
-                };
-            };
-            /** @description invalid_data | export_range_too_long */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description export_too_large */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_getPaymentByRef: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                externalRef: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentReceiptDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_getPayment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentReceiptDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Payments_reversePayment: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentReceiptDto"];
-                };
-            };
-            /** @description Invalid request or unsupported operation. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13431,10 +11705,1815 @@ export interface operations {
             };
         };
     };
+    ConversionSettings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionSettingsDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ConversionSettings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConversionSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionSettingsDto"];
+                };
+            };
+            /** @description `invalid_data` — unknown field or percent outside 0–100. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `conversions_not_enabled` — COP conversions are not allowed for this account. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Conversions_createQuote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConversionQuoteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionQuoteDto"];
+                };
+            };
+            /** @description `invalid_amount` — send exactly one positive amount. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `conversions_not_enabled`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `amount_below_minimum` or `insufficient_balance`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `rate_unavailable` — no current market rate; retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Conversions_list: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "COMPLETED" | "CANCELED";
+                cursor?: string;
+                limit?: number;
+                sourceCurrency?: "VES" | "COP";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionListDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Conversions_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConversionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `conversions_not_enabled` or `live_mode_not_activated`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Unknown quote. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `quote_used`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `quote_expired` — request a new quote. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `insufficient_balance` or `daily_limit_exceeded`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Conversions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Conversions_cancel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `conversion_not_cancelable` — already completed or canceled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_getBanks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankResponseDto"][];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_getQuote: {
+        parameters: {
+            query: {
+                /** @description Positive USD amount to convert. Must be a finite number greater than zero. */
+                usdAmount: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description rate/vesAmount are authoritative for settlement; bcvRate is the official rate; medianRate/medianVesAmount are for display. sources includes per-source rates or errors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteResponseDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_requestC2p: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["C2pRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["C2pIntentResponseDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_executeC2p: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["C2pPaymentDto"];
+            };
+        };
+        responses: {
+            /** @description Payment receipt (status PENDING or COMPLETED). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReceiptDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description The supplied intent does not exist or is no longer pending. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description The provider rejected the charge. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_executeVpos: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VposPaymentDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReceiptDto"];
+                };
+            };
+            /** @description Invalid body, or a VPOS test card sent with a Live key (test_card_in_live_mode). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description externalRef already has a COMPLETED payment (external_ref_already_paid; body includes paymentId). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description The provider rejected the charge. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Carding defense tripped: 3 distinct cards already failed for this payer in the last 30 minutes. Not a rate limit: do not retry. A 429 with `error: rate_limited` is a rate limit instead: Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_listPaymentMethods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodsResponseDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_getPagoMovilReceivingAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagoMovilReceivingAccountDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_verifyPagoMovil: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PagoMovilVerifyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReceiptDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_listPayments: {
+        parameters: {
+            query?: {
+                /** @description One or more of PENDING, COMPLETED, FAILED, CANCELED, REVERSED, comma separated. */
+                status?: string;
+                /** @description One or more of C2P, VPOS, PAGO_MOVIL, DEBITO_INMEDIATO, comma separated. */
+                method?: string;
+                /** @description Only payments credited to this merchant. */
+                merchantId?: string;
+                /** @description Exact match. */
+                externalRef?: string;
+                /** @description Created at or after. ISO 8601; a date without a time is the start of that day in America/Caracas. */
+                createdFrom?: string;
+                /** @description Created at or before. ISO 8601; a date without a time is the end of that day in America/Caracas. */
+                createdTo?: string;
+                /** @description `nextCursor` from the previous page. */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentListDto"];
+                };
+            };
+            /** @description invalid_data */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_exportPayments: {
+        parameters: {
+            query?: {
+                /** @description One or more of PENDING, COMPLETED, FAILED, CANCELED, REVERSED, comma separated. */
+                status?: string;
+                /** @description One or more of C2P, VPOS, PAGO_MOVIL, DEBITO_INMEDIATO, comma separated. */
+                method?: string;
+                /** @description Only payments credited to this merchant. */
+                merchantId?: string;
+                /** @description Exact match. */
+                externalRef?: string;
+                /** @description Created at or after. ISO 8601; a date without a time is the start of that day in America/Caracas. */
+                createdFrom?: string;
+                /** @description Created at or before. ISO 8601; a date without a time is the end of that day in America/Caracas. */
+                createdTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV with columns id, createdAt, completedAt, status, method, usdAmount, vesAmount, rate, rateSource, feeUsd, feeVes, netVes, externalRef, merchantId, bankReference, payerIdLast4. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description invalid_data | export_range_too_long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description export_too_large */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_getPaymentByRef: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                externalRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReceiptDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_getPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReceiptDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Payments_reversePayment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReceiptDto"];
+                };
+            };
+            /** @description Invalid request or unsupported operation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Live mode not activated (`live_mode_not_activated`): the live account is pending VEX Pay review or suspended. Test keys are unaffected. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     CheckoutSessions_create: {
         parameters: {
             query?: never;
             header?: {
+                /** @description Partner keys only: the seller (`sel_…`) this request acts for. Required with a partner key, refused with an ordinary key (403 `partner_key_required`). 404 `seller_not_found` when the seller is not yours or ended your access; 409 `seller_not_approved` until it is approved. */
+                "Vex-Seller"?: string;
                 /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
                 "Idempotency-Key"?: string;
             };
@@ -13529,7 +13608,10 @@ export interface operations {
     CheckoutSessions_retrieve: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Partner keys only: the seller (`sel_…`) this request acts for. Required with a partner key, refused with an ordinary key (403 `partner_key_required`). 404 `seller_not_found` when the seller is not yours or ended your access; 409 `seller_not_approved` until it is approved. */
+                "Vex-Seller"?: string;
+            };
             path: {
                 id: string;
             };
@@ -14250,7 +14332,10 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description Partner keys only: the seller (`sel_…`) this request acts for. Required with a partner key, refused with an ordinary key (403 `partner_key_required`). 404 `seller_not_found` when the seller is not yours or ended your access; 409 `seller_not_approved` until it is approved. */
+                "Vex-Seller"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -14321,6 +14406,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Partner keys only: the seller (`sel_…`) this request acts for. Required with a partner key, refused with an ordinary key (403 `partner_key_required`). 404 `seller_not_found` when the seller is not yours or ended your access; 409 `seller_not_approved` until it is approved. */
+                "Vex-Seller"?: string;
                 /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
                 "Idempotency-Key"?: string;
             };
@@ -14424,7 +14511,10 @@ export interface operations {
     PaymentLinks_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Partner keys only: the seller (`sel_…`) this request acts for. Required with a partner key, refused with an ordinary key (403 `partner_key_required`). 404 `seller_not_found` when the seller is not yours or ended your access; 409 `seller_not_approved` until it is approved. */
+                "Vex-Seller"?: string;
+            };
             path: {
                 /** @description One-shot link id (`plk_…`) or product link id (uuid). */
                 id: string;
@@ -14729,396 +14819,6 @@ export interface operations {
             };
             /** @description payment_link_not_cancellable */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Topups_list: {
-        parameters: {
-            query?: {
-                /** @description 1–100, default 20. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopupListDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Topups_create: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateTopupDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopupDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `topup_cap_exceeded` — over the monthly limit (includes `remainingUsd` / `remainingVes`). */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Topups_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopupDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Topups_instant: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopupDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `not_held` — nothing of this top-up is still held. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
-            429: {
-                headers: {
-                    /** @description Whole seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
-                    RateLimit?: string;
-                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
-                    "RateLimit-Policy"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Client error. */
-            "4XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description Server or upstream bank error. */
-            "5XX": {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-        };
-    };
-    Topups_simulate: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopupDto"];
-                };
-            };
-            /** @description Missing, invalid, or inactive tenant API key. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorDto"];
-                };
-            };
-            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16443,6 +16143,8 @@ export interface operations {
             query?: {
                 customer?: string;
                 subscription?: string;
+                /** @description Cobros collection id (`col_…`). */
+                collection?: string;
                 status?: "open" | "paid" | "void" | "uncollectible";
                 cursor?: string;
                 limit?: number;
@@ -17736,6 +17438,396 @@ export interface operations {
             };
             /** @description test_clock_advancing */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Topups_list: {
+        parameters: {
+            query?: {
+                /** @description 1–100, default 20. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopupListDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Topups_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTopupDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopupDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `topup_cap_exceeded` — over the monthly limit (includes `remainingUsd` / `remainingVes`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Topups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopupDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Topups_instant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopupDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `not_held` — nothing of this top-up is still held. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`): the request did nothing. Wait `Retry-After` seconds (also `retryAfterSeconds` in the body), then retry; reuse the same `Idempotency-Key` on POST. See https://docs.vexpay.app/rate-limits. */
+            429: {
+                headers: {
+                    /** @description Whole seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Remaining requests in the bucket that applied (IETF draft), e.g. `"write";r=0;t=2`. */
+                    RateLimit?: string;
+                    /** @description The bucket that applied (IETF draft), e.g. `"write";q=50;w=2` (`q` = burst, `w` = seconds to refill). */
+                    "RateLimit-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Client error. */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Server or upstream bank error. */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    Topups_simulate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Same key + same body within 24h replays the stored response (`Idempotent-Replayed: true`); a different body returns 409 `idempotency_key_reused`. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopupDto"];
+                };
+            };
+            /** @description Missing, invalid, or inactive tenant API key. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description `topups_not_enabled` — top-ups are off for this account (VEX Pay turns them on). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

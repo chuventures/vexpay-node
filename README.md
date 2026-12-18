@@ -8,6 +8,8 @@ The official Node.js / TypeScript library for the [VEX Pay](https://vexpay.app) 
 - Webhook signature verification with replay protection
 - Zero runtime dependencies, Node.js 20+, ESM and CommonJS
 
+Docs: [docs.vexpay.app/node-sdk](https://docs.vexpay.app/node-sdk) · Developers: [vexpay.app/desarrolladores](https://vexpay.app/desarrolladores)
+
 ## Install
 
 ```sh

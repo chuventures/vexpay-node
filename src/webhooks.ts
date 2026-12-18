@@ -9,6 +9,8 @@ export const WEBHOOK_EVENT_NAMES = [
   'payment.reversed',
   'payment.chargeback',
   'payment.chargeback_closed',
+  'payment.refund_requested',
+  'payment.refund_updated',
   'merchant.verified',
   'merchant.rejected',
   'merchant.deactivated',
@@ -54,6 +56,10 @@ export const WEBHOOK_EVENT_NAMES = [
   'test_clock.advancing',
   'test_clock.ready',
   'notification.test',
+  'seller.updated',
+  'seller.needs_info',
+  'seller.approved',
+  'seller.suspended',
 ] as const;
 
 export type WebhookEventName = (typeof WEBHOOK_EVENT_NAMES)[number];
@@ -138,7 +144,7 @@ export interface CopPaymentWebhookData {
   method: 'COP';
   currency: 'COP';
   status: 'pending' | 'completed' | 'failed' | 'canceled' | 'refunded';
-  channel: 'breb' | 'nequi' | 'daviplata';
+  channel: 'breb' | 'nequi' | 'daviplata' | 'pse';
   amountCop: number;
   feeCop?: number;
   amountUsd?: string;
